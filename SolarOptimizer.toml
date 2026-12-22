@@ -1,0 +1,29 @@
+# SolarOptimizer settings. Read once when the game starts. The log is SolarOptimizer.log, next to this file.
+
+[General]
+Enabled = true
+# How firmly values are set. "Console" (as if typed into the console) beats everything the game sets itself.
+# "Code" and "Ini" are weaker; use them only if a setting should lose against the game's own menus.
+Priority = "Console"
+# Writes the values of the settings that matter for performance to the log once the game runs.
+Report = true
+
+[Fixes]
+# The game sets s.LevelStreamingComponentsRegistrationGranularity to 0, so every part of a level that streams
+# in registers within one frame: a hitch each time. This sets the engine's own default, 10 per frame.
+StreamingTimeSlicing = true
+
+[Upscaler]
+# Renders the game at a lower resolution and lets the engine's own temporal upsampling (TAAU) bring it to the
+# screen's resolution. Works on DirectX 11, needs nothing else installed. The game's anti-aliasing must be on.
+Enabled = false
+# Rendered share of the screen's width and height, 50 to 100. 77 is "Quality" (1.3x), 67 "Balanced" (1.5x),
+# 59 "Performance" (1.7x), 50 "Ultra Performance" (2x).
+ScreenPercentage = 77
+# The engine's sharpening after upsampling, 0 (off) to 2.
+Sharpen = 0.5
+
+# Any console variable, kept at your value for as long as the game runs:
+#   "r.VolumetricFog" = 0
+#   "r.DistanceFieldAO" = 0
+[CVars]

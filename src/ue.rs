@@ -1,0 +1,248 @@
+//! The engine's console variables, reached through `IConsoleManager` (Unreal Engine 4.25, HeartMonster's
+//! fork, Solar-Win64-Shipping.exe CL-59588). Nothing here uses fixed addresses: the singleton is
+//! found by the code that every inlined `IConsoleManager::Get()` compiles to, and the vtable layout is
+//! checked against the code of two of its functions before anything is hooked.
+//!
+//! Vtable slots, from the 4.25 headers and checked in this exe:
+//! - IConsoleManager: 10 CallAllConsoleVariableSinks, 22 FindConsoleVariable(name, bTrackFrequentCalls).
+//! - IConsoleVariable: 3 GetFlags, 16 Set(value, setBy), 19 GetFloat.
+//!
+//! All of these run on the game thread. Off it, the getters quietly read the render thread's copy. The hook on
+//! CallAllConsoleVariableSinks is where this mod does its work, as `FEngineLoop::Tick` calls it on
+//! the game thread once per frame.
+
+use std::{
+    ffi::c_void,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+use windows::Win32::System::{
+    LibraryLoader::GetModuleHandleW,
+    Memory::{PAGE_PROTECTION_FLAGS, PAGE_READWRITE, VirtualProtect},
+};
+
+const SLOT_CALL_ALL_SINKS: usize = 10;
+const SLOT_FIND_CONSOLE_VARIABLE: usize = 22;
+const SLOT_GET_FLAGS: usize = 3;
+const SLOT_SET: usize = 16;
+const SLOT_GET_FLOAT: usize = 19;
+
+/// The first bytes of the two manager functions that prove the vtable layout. `None` is any byte.
+const SINKS_PROLOGUE: &[Option<u8>] = &[
+    Some(0x40), Some(0x56),                         // push rsi
+    Some(0x48), Some(0x83), Some(0xEC), Some(0x20), // sub rsp, 20h
+    Some(0x80), Some(0xB9), None, None, Some(0x00), Some(0x00), Some(0x00), // cmp byte [rcx+bCallAllConsoleVariableSinks], 0
+];
+const FIND_PROLOGUE: &[Option<u8>] = &[
+    Some(0x40), Some(0x53),                         // push rbx
+    Some(0x48), Some(0x83), Some(0xEC), Some(0x20), // sub rsp, 20h
+    Some(0x48), Some(0x8B), Some(0x01),             // mov rax, [rcx]
+    Some(0xFF), Some(0x90), Some(0xB8), Some(0x00), Some(0x00), Some(0x00), // call [rax+FindConsoleObject]
+];
+
+/// `EConsoleVariableFlags` priorities; a cvar refuses a Set with a lower one than it was last set with.
+pub const SET_BY_MASK: u32 = 0xFF00_0000;
+pub const SET_BY_SYSTEM_SETTINGS_INI: u32 = 0x0400_0000;
+pub const SET_BY_CODE: u32 = 0x0800_0000;
+pub const SET_BY_CONSOLE: u32 = 0x0900_0000;
+const READ_ONLY: u32 = 0x4;
+
+type SinksFn = unsafe extern "system" fn(*mut c_void);
+type FindFn = unsafe extern "system" fn(*mut c_void, *const u16, bool) -> *mut c_void;
+type GetFlagsFn = unsafe extern "system" fn(*mut c_void) -> u32;
+type SetFn = unsafe extern "system" fn(*mut c_void, *const u16, u32);
+type GetFloatFn = unsafe extern "system" fn(*mut c_void) -> f32;
+
+static ORIGINAL_SINKS: AtomicUsize = AtomicUsize::new(0);
+static MANAGER: AtomicUsize = AtomicUsize::new(0);
+
+/// The exe's code section.
+struct Text {
+    start: usize,
+    bytes: &'static [u8],
+}
+
+fn text_section() -> Option<Text> {
+    // SAFETY: reads the headers of the exe, which stays loaded.
+    unsafe {
+        let base = GetModuleHandleW(None).ok()?.0 as *const u8;
+        let read_u16 = |o: usize| base.add(o).cast::<u16>().read_unaligned() as usize;
+        let read_u32 = |o: usize| base.add(o).cast::<u32>().read_unaligned() as usize;
+        let nt = read_u32(0x3C);
+        let sections = read_u16(nt + 6);
+        let first = nt + 0x18 + read_u16(nt + 0x14);
+        for i in 0..sections {
+            let header = first + i * 40;
+            let name = std::slice::from_raw_parts(base.add(header), 8);
+            if name.starts_with(b".text\0") {
+                let size = read_u32(header + 8);
+                let start = base as usize + read_u32(header + 12);
+                return Some(Text { start, bytes: std::slice::from_raw_parts(start as *const u8, size) });
+            }
+        }
+        None
+    }
+}
+
+fn rel32(text: &Text, at: usize) -> usize {
+    let disp = i32::from_le_bytes(text.bytes[at..at + 4].try_into().unwrap());
+    (text.start as isize + at as isize + 4 + disp as isize) as usize
+}
+
+/// Finds `IConsoleManager::Singleton` by its inlined getter:
+/// `mov rcx,[Singleton]; test rcx,rcx; jnz +x; call SetupSingleton; mov rcx,[Singleton]`.
+/// Other singletons use the same shape, so the address used the most wins. In CL-59588 that is
+/// 4372 sites against 379 for the next one.
+pub fn find_singleton() -> Result<usize, String> {
+    let text = text_section().ok_or("no .text section in the exe")?;
+    let b = text.bytes;
+    let mut counts: std::collections::HashMap<usize, usize> = Default::default();
+    let mut i = 0;
+    while i + 24 <= b.len() {
+        if b[i] == 0x48 && b[i + 1] == 0x8B && b[i + 2] == 0x0D
+            && b[i + 7] == 0x48 && b[i + 8] == 0x85 && b[i + 9] == 0xC9 && b[i + 10] == 0x75
+            && b[i + 12] == 0xE8
+            && b[i + 17] == 0x48 && b[i + 18] == 0x8B && b[i + 19] == 0x0D
+        {
+            let first = rel32(&text, i + 3);
+            if first == rel32(&text, i + 20) {
+                *counts.entry(first).or_default() += 1;
+            }
+            i += 24;
+        } else {
+            i += 1;
+        }
+    }
+    let mut ranked: Vec<_> = counts.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1));
+    match ranked.as_slice() {
+        [(address, n), rest @ ..] if *n > 1000 && rest.first().is_none_or(|r| r.1 * 4 < *n) => Ok(*address),
+        _ => Err(format!("console manager getter not found (best candidates: {:x?})", &ranked[..ranked.len().min(3)])),
+    }
+}
+
+fn matches(code: usize, pattern: &[Option<u8>]) -> bool {
+    // SAFETY: the caller checked that `code` is in the code section, which is longer than a prologue.
+    let bytes = unsafe { std::slice::from_raw_parts(code as *const u8, pattern.len()) };
+    pattern.iter().zip(bytes).all(|(p, b)| p.is_none_or(|p| p == *b))
+}
+
+/// Waits for the singleton to be created, checks the vtable and hooks CallAllConsoleVariableSinks.
+pub fn hook(singleton: usize, on_frame: fn()) -> Result<(), String> {
+    let text = text_section().ok_or("no .text section")?;
+    let in_text = |p: usize| p >= text.start && p < text.start + text.bytes.len() - 64;
+    let start = std::time::Instant::now();
+    let manager = loop {
+        // SAFETY: the singleton pointer is a global of the exe.
+        let manager = unsafe { (singleton as *const usize).read_volatile() };
+        if manager != 0 {
+            break manager;
+        }
+        if start.elapsed().as_secs() > 120 {
+            return Err("the console manager wasn't created within 2 minutes".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    // SAFETY: the manager is a live C++ object; its first field is the vtable pointer.
+    let vtable = unsafe { *(manager as *const *mut usize) };
+    let slot = |i: usize| unsafe { vtable.add(i) };
+    let sinks = unsafe { *slot(SLOT_CALL_ALL_SINKS) };
+    let find = unsafe { *slot(SLOT_FIND_CONSOLE_VARIABLE) };
+    if !in_text(sinks) || !in_text(find) || !matches(sinks, SINKS_PROLOGUE) || !matches(find, FIND_PROLOGUE) {
+        return Err(format!(
+            "the console manager vtable isn't laid out as expected (sinks {sinks:#x}, find {find:#x}); \
+             this game version isn't supported"
+        ));
+    }
+    MANAGER.store(manager, Ordering::Release);
+    ORIGINAL_SINKS.store(sinks, Ordering::Release);
+    HOOK_CALLBACK.store(on_frame as *const () as usize, Ordering::Release);
+    write_pointer(slot(SLOT_CALL_ALL_SINKS), sinks_hook as *const () as usize)
+        .ok_or_else(|| "couldn't unprotect the console manager vtable".to_string())?;
+    Ok(())
+}
+
+static HOOK_CALLBACK: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "system" fn sinks_hook(this: *mut c_void) {
+    let callback = HOOK_CALLBACK.load(Ordering::Acquire);
+    if callback != 0 {
+        // SAFETY: stored from a `fn()` in `hook`.
+        let callback: fn() = unsafe { std::mem::transmute(callback) };
+        // A panic must not unwind into the engine. It is logged by the panic hook.
+        let _ = std::panic::catch_unwind(callback);
+    }
+    // SAFETY: the original function of this slot, with its own argument.
+    unsafe { std::mem::transmute::<usize, SinksFn>(ORIGINAL_SINKS.load(Ordering::Acquire))(this) }
+}
+
+fn write_pointer(slot: *mut usize, value: usize) -> Option<usize> {
+    // SAFETY: the slot is a pointer-sized, aligned entry of a vtable in the exe's read-only data.
+    unsafe {
+        let mut old = PAGE_PROTECTION_FLAGS(0);
+        VirtualProtect(slot.cast(), 8, PAGE_READWRITE, &mut old).ok()?;
+        let previous = slot.read_volatile();
+        slot.write_volatile(value);
+        let mut unused = PAGE_PROTECTION_FLAGS(0);
+        let _ = VirtualProtect(slot.cast(), 8, old, &mut unused);
+        Some(previous)
+    }
+}
+
+pub fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(Some(0)).collect()
+}
+
+/// A console variable. Only valid on the game thread, inside the frame hook.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CVar(usize);
+
+impl CVar {
+    /// `name` must be null-terminated UTF-16.
+    pub fn find(name: &[u16]) -> Option<CVar> {
+        let manager = MANAGER.load(Ordering::Acquire);
+        if manager == 0 {
+            return None;
+        }
+        // SAFETY: game thread; the manager vtable was checked in `hook`.
+        let found = unsafe {
+            let vtable = *(manager as *const *const usize);
+            let find: FindFn = std::mem::transmute(*vtable.add(SLOT_FIND_CONSOLE_VARIABLE));
+            find(manager as *mut c_void, name.as_ptr(), false)
+        };
+        (!found.is_null()).then_some(CVar(found as usize))
+    }
+
+    fn method(self, slot: usize) -> usize {
+        // SAFETY: a live console variable object.
+        unsafe { *(*(self.0 as *const *const usize)).add(slot) }
+    }
+
+    pub fn flags(self) -> u32 {
+        // SAFETY: game thread, slot from the 4.25 IConsoleObject layout.
+        unsafe { std::mem::transmute::<usize, GetFlagsFn>(self.method(SLOT_GET_FLAGS))(self.0 as *mut c_void) }
+    }
+
+    pub fn read_only(self) -> bool {
+        self.flags() & READ_ONLY != 0
+    }
+
+    /// The priority it was last set with.
+    pub fn set_by(self) -> u32 {
+        self.flags() & SET_BY_MASK
+    }
+
+    pub fn get_float(self) -> f32 {
+        // SAFETY: as above.
+        unsafe { std::mem::transmute::<usize, GetFloatFn>(self.method(SLOT_GET_FLOAT))(self.0 as *mut c_void) }
+    }
+
+    /// `value` must be null-terminated UTF-16. Ignored by the engine if `set_by` is lower than the
+    /// priority of the last change.
+    pub fn set(self, value: &[u16], set_by: u32) {
+        // SAFETY: as above.
+        unsafe {
+            std::mem::transmute::<usize, SetFn>(self.method(SLOT_SET))(self.0 as *mut c_void, value.as_ptr(), set_by)
+        }
+    }
+}

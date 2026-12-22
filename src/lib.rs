@@ -1,0 +1,20 @@
+//! SolarOptimizer: a Solar Ash mod loaded as `xinput1_3.dll`.
+//!
+//! The game is Unreal Engine 4.25 on Direct3D 11. Everything this mod does goes through the engine's console
+//! variables: it waits for the console manager, hooks the function the engine calls on the game thread once per
+//! frame, and from there sets the fixes, the upscaler's variables and the user's [CVars], and keeps them set.
+#![allow(non_snake_case)]
+
+// The settings file has no Windows in it, so its tests run on the build machine (`make test`).
+mod config;
+
+#[cfg(windows)]
+mod cvars;
+#[cfg(windows)]
+mod game;
+#[cfg(windows)]
+mod log;
+#[cfg(windows)]
+mod proxy;
+#[cfg(windows)]
+mod ue;
