@@ -27,6 +27,7 @@ That is why the game's graphics settings change so little.
 - **Debug name fix** (`DebugNameLookups`, on). For every draw call the renderer looked up the name of each
   shader parameter table in the engine's table of all names, only to have it for an error message. Skipped:
   **10.1 → 9.6 ms**.
+  Both fixes together on a roaming route: **13.4 → 9.6 ms** (75 → 104 fps).
 - **Presets** (`[Preset]`, off). `Balanced` and `Performance` cut shadow work and ambient occlusion. They are
   limits, so they never give more than the game's own setting. Balanced: 9.6 → 8.9 ms, Performance another 5 %.
 - **RHI thread** (`[Experimental]`, off). Gives the Direct3D calls a thread of their own, which the engine

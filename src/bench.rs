@@ -93,7 +93,10 @@ impl Compare {
                 }
             }
             Switch::Fix(name) => {
-                if name.eq_ignore_ascii_case("SDFReadback") {
+                if name.eq_ignore_ascii_case("Fixes") {
+                    crate::readback::set_enabled(on);
+                    crate::names::set_enabled(on);
+                } else if name.eq_ignore_ascii_case("SDFReadback") {
                     crate::readback::set_enabled(on);
                 } else if name.eq_ignore_ascii_case("DebugNameLookups") {
                     crate::names::set_enabled(on);
