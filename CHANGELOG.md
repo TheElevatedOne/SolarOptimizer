@@ -10,6 +10,10 @@ The first fix in the game's own code, and the tools that found it.
   every 4 seconds in one run, 1600x900: 22.6 to 16.3 ms per frame while skating (4 cores), 14.0 to 10.6 ms
   standing (4 cores), 11.9 to 9.3 ms standing (16 threads). Checked against the engine's own read: 8400 reads,
   none differed.
+- Fix `DebugNameLookups` (on by default): for every draw call the Direct3D 11 renderer turned the name of each
+  shader parameter table from text into an engine name (measure, hash, search the table of all names under a
+  lock), only to have it for an error message. Those seven calls are skipped. 10.1 to 9.6 ms per frame (-5 %)
+  standing, 4 cores; same picture.
 - `[Experimental] RHIThread` (off): gives the renderer's Direct3D calls their own thread, which the engine can
   do but this game never switched on. Two things made it useless and are fixed with it: the cloud answers are
   read without waiting for that thread, and last frame's occlusion results are fetched without stopping it.

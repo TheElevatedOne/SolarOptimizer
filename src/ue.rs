@@ -18,7 +18,7 @@ use std::{
 
 use windows::Win32::System::{
     LibraryLoader::GetModuleHandleW,
-    Memory::{PAGE_PROTECTION_FLAGS, PAGE_READWRITE, VirtualProtect},
+    Memory::{PAGE_PROTECTION_FLAGS, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualProtect},
 };
 
 const SLOT_CALL_ALL_SINKS: usize = 10;
@@ -299,6 +299,21 @@ pub fn write_pointer(slot: *mut usize, value: usize) -> Option<usize> {
         let mut unused = PAGE_PROTECTION_FLAGS(0);
         let _ = VirtualProtect(slot.cast(), 8, old, &mut unused);
         Some(previous)
+    }
+}
+
+/// Overwrites code of the exe.
+pub fn write_code(address: usize, bytes: &[u8]) -> bool {
+    // SAFETY: the caller has checked what is at `address`.
+    unsafe {
+        let mut old = PAGE_PROTECTION_FLAGS(0);
+        if VirtualProtect(address as *const _, bytes.len(), PAGE_EXECUTE_READWRITE, &mut old).is_err() {
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), address as *mut u8, bytes.len());
+        let mut unused = PAGE_PROTECTION_FLAGS(0);
+        let _ = VirtualProtect(address as *const _, bytes.len(), old, &mut unused);
+        true
     }
 }
 

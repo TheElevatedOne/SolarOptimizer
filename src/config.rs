@@ -40,11 +40,12 @@ pub struct Fixes {
     pub streaming_time_slicing: bool,
     #[serde(rename = "SDFReadback")]
     pub sdf_readback: bool,
+    pub debug_name_lookups: bool,
 }
 
 impl Default for Fixes {
     fn default() -> Self {
-        Self { streaming_time_slicing: true, sdf_readback: true }
+        Self { streaming_time_slicing: true, sdf_readback: true, debug_name_lookups: true }
     }
 }
 
@@ -193,7 +194,7 @@ mod tests {
     fn shipped_config_is_the_default() {
         let config: Config = toml::from_str(DEFAULT_CONFIG).expect("SolarOptimizer.toml parses");
         assert!(config.general.enabled && config.general.report && config.fixes.streaming_time_slicing);
-        assert!(config.fixes.sdf_readback);
+        assert!(config.fixes.sdf_readback && config.fixes.debug_name_lookups);
         assert!(!config.upscaler.enabled && config.cvars.is_empty());
         assert!(config.bench.stats_every_seconds == 0.0 && config.bench.cvars().is_empty());
         assert!(!config.profile.enabled && config.profile.samples_per_second == 500.0);

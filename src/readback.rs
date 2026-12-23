@@ -148,6 +148,8 @@ struct State {
     verify: bool,
     mismatches: u64,
     snapshot_mismatches: u64,
+    /// Every kind of lock the engine asked for: mode, size, how often.
+    kinds: Vec<(u32, u32, u64)>,
 }
 
 // The pointers are COM objects of the renderer, used only from the thread that renders.
@@ -423,11 +425,17 @@ unsafe extern "system" fn lock_wrapper(this: *mut c_void, list: *mut c_void, buf
     // SAFETY: the original function of this slot.
     let original: Lock = unsafe { std::mem::transmute(ORIGINAL_LOCK_WRAPPER.load(Ordering::Acquire)) };
     let call = || unsafe { original(this, list, buffer, offset, size, mode) };
-    if buffer == 0 || mode != READ_ONLY || !ENABLED.load(Ordering::Acquire) {
-        return call();
-    }
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(state) = guard.as_mut() else { return call() };
+    match state.kinds.iter().position(|k| k.0 == mode && k.1 == size) {
+        Some(i) => state.kinds[i].2 += 1,
+        None if state.kinds.len() < 24 => state.kinds.push((mode, size, 1)),
+        None => {}
+    }
+    if buffer == 0 || mode != READ_ONLY || !ENABLED.load(Ordering::Acquire) {
+        drop(guard);
+        return call();
+    }
     // SAFETY: a structured buffer of this renderer keeps its Direct3D buffer at +0x40.
     let resource = unsafe { *((buffer + BUFFER_RESOURCE) as *const usize) };
     let Some(i) = state.entries.iter().position(|e| e.buffer == buffer && e.resource == resource && e.size == size) else {
@@ -609,6 +617,13 @@ fn install_wrappers(vtable: usize, lock_offset: usize) -> Result<(), String> {
     ue::write_pointer(lock_slot as *mut usize, lock_wrapper as *const () as usize).ok_or("couldn't write the vtable")?;
     log!("SDF readback: wrapper hooked (vtable slot +{:#x})", lock_slot - vtable);
     Ok(())
+}
+
+/// For the log: the locks the engine asked for, as "mode/size x count".
+pub fn kinds() -> String {
+    let guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(state) = guard.as_ref() else { return String::new() };
+    state.kinds.iter().map(|(mode, size, count)| format!("{mode}/{size} x{count}")).collect::<Vec<_>>().join(", ")
 }
 
 /// For the log: how many reads came from memory, from a finished copy, and the engine's way.

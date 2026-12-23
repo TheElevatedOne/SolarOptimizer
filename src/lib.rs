@@ -21,6 +21,8 @@ mod game;
 #[cfg(windows)]
 mod log;
 #[cfg(windows)]
+mod names;
+#[cfg(windows)]
 mod profile;
 #[cfg(windows)]
 mod proxy;

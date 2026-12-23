@@ -22,8 +22,8 @@ PROTON=${SOLAR_PROTON:-$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton11
 DLL=$HERE/target/x86_64-pc-windows-gnu/release/SolarOptimizer.dll
 BIN=$RIG/game/Solar/Binaries/Win64
 APPDATA=drive_c/users/steamuser/AppData/Local/Solar
-WIDTH=1600
-HEIGHT=900
+WIDTH=${SOLAR_WIDTH:-1600}
+HEIGHT=${SOLAR_HEIGHT:-900}
 WORKSPACE=${SOLAR_WORKSPACE:-9}
 
 die() { echo "run.sh: $*" >&2; exit 1; }

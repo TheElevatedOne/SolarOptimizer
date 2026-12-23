@@ -15,7 +15,7 @@ use crate::{
     config::{self, Config},
     console,
     cvars::Pinned,
-    dump, log, profile, readback, rhithread, ue,
+    dump, log, names, profile, readback, rhithread, ue,
 };
 
 const DLL_PROCESS_ATTACH: u32 = 1;
@@ -103,6 +103,11 @@ fn run(dir: &Path) {
         }
     }
 
+    if config.fixes.debug_name_lookups {
+        if let Err(e) = names::install() {
+            log!("debug name lookups: left in: {e}");
+        }
+    }
     if config.experimental.rhi_thread || config.bench.compare.iter().any(|c| c.trim().eq_ignore_ascii_case("RHIThread")) {
         if let Err(e) = rhithread::install() {
             log!("RHI thread: query results not hooked, the thread will gain little: {e}");
@@ -191,6 +196,9 @@ fn on_frame() {
     if state.bench.enabled() && state.frame % 3000 == 0 {
         if let Some((direct, fast, waited)) = readback::counts() {
             log!("SDF readback: {direct} reads from memory, {fast} from a finished copy, {waited} the engine's way");
+        }
+        if std::env::var_os("SOLAROPT_LOCK_STATS").is_some() {
+            log!("structured buffer locks after {} frames: {}", state.frame, readback::kinds());
         }
         if rhithread::asked() > 0 {
             log!("RHI thread: {} query results fetched without stopping it", rhithread::asked());

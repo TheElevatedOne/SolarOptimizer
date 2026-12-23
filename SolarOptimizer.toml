@@ -16,6 +16,10 @@ StreamingTimeSlicing = true
 # the engine does that in a way that makes the render thread wait until the card has finished the whole
 # previous frame: processor and graphics card take turns. This reads the same answers without the wait.
 SDFReadback = true
+# For every draw call the renderer looks up the name of each shader parameter table in the engine's table of
+# all names (measures the text, hashes it, searches under a lock), only to have it at hand for an error
+# message. 7 % of the render thread. Skipped: the name is not used for anything else.
+DebugNameLookups = true
 
 [Upscaler]
 # Renders the game at a lower resolution and lets the engine's own temporal upsampling (TAAU) bring it to the
