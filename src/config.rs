@@ -194,6 +194,8 @@ impl Upscaler {
             ("r.TemporalAA.Upsampling".into(), "1".into()),
             ("r.ScreenPercentage".into(), format!("{percentage}")),
             ("r.Tonemapper.Sharpen".into(), format!("{sharpen}")),
+            // The game anti-aliases with FXAA (1), and only temporal anti-aliasing (2) can upsample.
+            ("r.DefaultFeature.AntiAliasing".into(), "2".into()),
         ]
     }
 }
@@ -250,6 +252,7 @@ mod tests {
         let cvars = up.cvars();
         assert_eq!(cvars[1], ("r.ScreenPercentage".to_string(), "50".to_string()));
         assert_eq!(cvars[2], ("r.Tonemapper.Sharpen".to_string(), "2".to_string()));
+        assert_eq!(cvars[3], ("r.DefaultFeature.AntiAliasing".to_string(), "2".to_string()));
     }
 
     #[test]

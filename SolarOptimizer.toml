@@ -33,7 +33,9 @@ Name = "Original"
 
 [Upscaler]
 # Renders the game at a lower resolution and lets the engine's own temporal upsampling (TAAU) bring it to the
-# screen's resolution. Works on DirectX 11, needs nothing else installed. The game's anti-aliasing must be on.
+# screen's resolution. Works on DirectX 11, needs nothing else installed. It has to replace the game's
+# anti-aliasing (FXAA) with a temporal one: the character's hair and cloak look rough while moving, and the dots
+# of see-through objects get coarser.
 Enabled = false
 # Rendered share of the screen's width and height, 50 to 100. 77 is "Quality" (1.3x), 67 "Balanced" (1.5x),
 # 59 "Performance" (1.7x), 50 "Ultra Performance" (2x).

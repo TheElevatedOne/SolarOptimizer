@@ -32,9 +32,11 @@ That is why the game's graphics settings change so little.
   limits, so they never give more than the game's own setting. Balanced: 9.6 → 8.9 ms, Performance another 5 %.
 - **RHI thread** (`[Experimental]`, off). Gives the Direct3D calls a thread of their own, which the engine
   supports but this game never used. **11.8 → 8.8 ms** on 16 threads, 6 % on 4 cores.
-- **`[Upscaler]`** (off). Lowers `r.ScreenPercentage` and turns on `r.TemporalAA.Upsampling`, so the engine's
-  temporal anti-aliasing also upsamples to the screen's resolution, then sharpens. For a slow graphics card:
-  at 3840x2160, where the card was the limit, half the resolution took 31 % off the frame.
+- **`[Upscaler]`** (off). Lowers `r.ScreenPercentage` and turns on temporal anti-aliasing with
+  `r.TemporalAA.Upsampling`, so the engine also upsamples to the screen's resolution, then sharpens. For a slow
+  graphics card: at 3840x2160, where the card was the limit, half the resolution took 31 % off the frame. The game
+  itself uses FXAA. With the temporal kind the character's hair and cloak look rough while moving, and the dots of
+  see-through objects get coarser.
 - **`[CVars]`.** Any console variable, set as soon as it exists and set again when the game changes it back.
 - **Measuring tools.** `[Bench]` switches one change on and off every few seconds and logs both frame times;
   `[Profile]` samples the game's threads and times every ticking class. See [How it was found](#how-it-was-found).

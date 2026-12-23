@@ -17,6 +17,8 @@ The first fix in the game's own code, and the tools that found it.
 - The mod is now `dxgi.dll` instead of `xinput1_3.dll`, because an XInput proxy stops controllers from working
   through Steam Input. The launch option on Linux changes to `WINEDLLOVERRIDES="dxgi=n,b" %command%`.
   `make install` moves another mod's `dxgi.dll` and this mod's old files aside.
+- `[Upscaler]` now really upsamples. It left the game's FXAA on, and the engine only upsamples with temporal
+  anti-aliasing, so the smaller picture was just stretched.
 - `[Preset] Name`: "Balanced" and "Performance", visible cuts as limits on top of the game's own setting
   (shadow casters by size, shadow distance, cascades, ambient occlusion). Measured standing, 4 cores:
   Balanced 9.6 to 8.9 ms, Performance another 5 %.
