@@ -3,7 +3,7 @@
 # prefix, the real save or the desktop: the game gets a directory of links to the installed files, its own
 # prefix with a copy of the save, and an offscreen gamescope (or a window on a silent workspace).
 #
-#   tools/run.sh start [--slow] [--window] [--config FILE] [--route FILE] [--label NAME] [--seconds N]
+#   tools/run.sh start [--slow] [--window] [--config FILE] [--route FILE] [--label NAME] [--seconds N] [--env K=V]...
 #   tools/run.sh stop                 stop the game this script started and keep its log under runs/
 #   tools/run.sh pad "<route line>"   hold one controller state, e.g. pad "A" or pad "- 0 1" (stick forward)
 #   tools/run.sh shot FILE.png        screenshot of the game
@@ -69,6 +69,7 @@ prepare_prefix() {
 
 start() {
     local slow= window= config=$HERE/SolarOptimizer.toml route= label=run seconds=0
+    local -a extra=()
     while [ $# -gt 0 ]; do
         case $1 in
             --slow) slow=1 ;;
@@ -77,6 +78,7 @@ start() {
             --route) route=$2; shift ;;
             --label) label=$2; shift ;;
             --seconds) seconds=$2; shift ;;
+            --env) extra+=("$2"); shift ;;
             *) die "unknown option $1" ;;
         esac
         shift
@@ -99,6 +101,8 @@ start() {
         echo "export WINEDLLOVERRIDES='xinput1_3=n,b'"
         echo "export SOLAROPT_FAKE_PAD='Z:$RIG/pad.txt'"
         [ -n "$slow" ] && echo "export DXVK_CONFIG_FILE='$RIG/dxvk.conf'"
+        local pair
+        for pair in "${extra[@]}"; do echo "export ${pair%%=*}='${pair#*=}'"; done
         echo "cd '$BIN'"
         echo "exec ${slow:+taskset -c 0-3 }umu-run '$BIN/Solar-Win64-Shipping.exe' -windowed -ResX=$WIDTH -ResY=$HEIGHT"
     } > "$RIG/launch.sh"

@@ -9,6 +9,7 @@ frame and which functions that time is in.
   --callers FUNC    who calls FUNC, as a share of FUNC's samples (FUNC as printed: exe+1234abc or a name)
   --callees FUNC    what FUNC calls
   --tree FUNC       the call tree below FUNC, with each branch's share of the thread (--depth N, --min PERCENT)
+  --waiting         the tables and the tree over the samples that ARE waiting: what a thread waits in
   --folded          write `thread;root;...;leaf count` lines instead, for a flame graph
   --names FILE      generated names (default: names.generated.toml in the rig directory)
 
@@ -41,6 +42,7 @@ def main():
     callers, callees = option('--callers'), option('--callees')
     tree, tree_depth, tree_min = option('--tree'), int(option('--depth', 4)), float(option('--min', 1.0))
     folded = option('--folded', flag=True)
+    waiting = bool(option('--waiting', flag=True))
 
     # Generated names first, so that the hand-made ones in names.toml replace them.
     names = {}
@@ -94,7 +96,7 @@ def main():
     drawn = max(info.get('frames', 0), 1)
     print(f"{info.get('seconds', 0):.0f} s, {drawn:.0f} frames ({1000 * info.get('seconds', 0) / drawn:.2f} ms each), "
           f"{info.get('hz', 0):.0f} samples per second")
-    groups = collections.defaultdict(lambda: dict(cpu=0.0, threads=0, samples=0, busy=0, self=collections.Counter(),
+    groups = collections.defaultdict(lambda: dict(cpu=0.0, threads=0, samples=0, busy=0, awake=0, self=collections.Counter(),
                                                   total=collections.Counter(), near=collections.Counter()))
     for slot, t in threads.items():
         g = groups[group(t['name'])]
@@ -105,7 +107,8 @@ def main():
         g = groups[group(threads[slot]['name'])]
         g['samples'] += count
         labels = [frames[i][0] for i in stack]
-        if frames[stack[-1]][1]:
+        g['awake'] += 0 if frames[stack[-1]][1] else count
+        if frames[stack[-1]][1] != waiting:
             continue
         g['busy'] += count
         g['self'][labels[-1]] += count
@@ -126,7 +129,7 @@ def main():
         paths = collections.defaultdict(collections.Counter)
         busy = collections.Counter()
         for slot, count, stack in stacks:
-            if frames[stack[-1]][1]:
+            if frames[stack[-1]][1] != waiting:
                 continue
             name = group(threads[slot]['name'])
             busy[name] += count
@@ -154,7 +157,7 @@ def main():
     print(f"\n{'thread':<26}{'threads':>8}{'cpu ms/frame':>14}{'samples':>10}{'not waiting':>13}")
     order = sorted(groups.items(), key=lambda kv: -kv[1]['cpu'])
     for name, g in order:
-        share = 100 * g['busy'] / g['samples'] if g['samples'] else 0
+        share = 100 * g['awake'] / g['samples'] if g['samples'] else 0
         print(f"{name:<26}{g['threads']:>8}{g['cpu'] / drawn:>14.2f}{g['samples']:>10}{share:>12.0f}%")
     for name, g in order:
         if only and not name.startswith(only):
@@ -168,7 +171,7 @@ def main():
                 for label, count in g['near'].most_common(top):
                     print(f"  {100 * count / g['total'][target]:5.1f}%  {label}")
             continue
-        print(f"\n== {name}: inclusive (function and everything it calls), share of the time it is not waiting")
+        print(f"\n== {name}: inclusive (function and everything it calls), share of the time it is {'' if waiting else 'not '}waiting")
         for label, count in g['total'].most_common(top):
             print(f"  {100 * count / g['busy']:5.1f}%  {label}")
         print(f"== {name}: self")

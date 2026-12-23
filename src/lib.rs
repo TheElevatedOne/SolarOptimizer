@@ -11,6 +11,8 @@ mod config;
 #[cfg(windows)]
 mod bench;
 #[cfg(windows)]
+mod console;
+#[cfg(windows)]
 mod cvars;
 #[cfg(windows)]
 mod dump;
@@ -22,6 +24,10 @@ mod log;
 mod profile;
 #[cfg(windows)]
 mod proxy;
+#[cfg(windows)]
+mod readback;
+#[cfg(windows)]
+mod rhithread;
 #[cfg(windows)]
 mod ticks;
 #[cfg(windows)]

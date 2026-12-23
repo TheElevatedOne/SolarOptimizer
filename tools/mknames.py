@@ -80,11 +80,17 @@ for target, callers in last_call.items():
         names[target] = callers[0]
 
 
+# Vtables lie back to back, so a vtable ends where the next known one starts.
+vtable_starts = sorted({c['vtable'] for c in classes.values() if c['vtable']})
+
+
 def slots(vtable):
     out, at = [], offset(vtable)
     if at is None:
         return out
-    while len(out) < 2000:
+    i = bisect.bisect_right(vtable_starts, vtable)
+    limit = min(2000, (vtable_starts[i] - vtable) // 8) if i < len(vtable_starts) else 2000
+    while len(out) < limit:
         value = struct.unpack_from('<Q', data, at + 8 * len(out))[0] - base
         if not in_text(value):
             break

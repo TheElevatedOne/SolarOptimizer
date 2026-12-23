@@ -2,7 +2,16 @@
 
 ## 0.2.0 (unreleased)
 
-Tools for finding out where the game's time goes. Nothing in the default config changes.
+The first fix in the game's own code, and the tools that found it.
+
+- Fix `SDFReadback` (on by default): every frame the game reads answers from its cloud renderer back from the
+  graphics card, and on Direct3D 11 the engine made the render thread wait for the card to finish the whole
+  previous frame to do it. The same bytes are now read without the wait. Measured by switching it on and off
+  every 4 seconds in one run, 1600x900: 22.6 to 16.3 ms per frame while skating (4 cores), 14.0 to 10.6 ms
+  standing (4 cores), 11.9 to 9.3 ms standing (16 threads). Checked against the engine's own read: 8400 reads,
+  none differed.
+- `[Experimental] RHIThread` (off, not tested yet) and `[Console] Commands`.
+- `[Bench] Compare`: switches one fix or console variable on and off in turns and logs both frame times.
 
 - `[Profile]`: a sampling profiler inside the mod. Call stacks of the busiest threads go to
   `SolarOptimizer.profile.txt`; every actor's and component's tick is timed by class into

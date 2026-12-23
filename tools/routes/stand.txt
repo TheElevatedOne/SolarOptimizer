@@ -1,0 +1,12 @@
+# From the title screen into File 1, then stand where the save puts the player.
+45   -                      # start-up, title screen
+0.2  A
+4    -                      # save menu, File 1 selected
+0.2  A
+3    -                      # "Load File 1?", Cancel selected
+0.2  LEFT
+1    -
+0.2  A
+40   -                      # loading
+loop
+10   -                      # stand still

@@ -13,6 +13,8 @@ pub struct Config {
     pub upscaler: Upscaler,
     pub bench: Bench,
     pub profile: Profile,
+    pub experimental: Experimental,
+    pub console: Console,
     #[serde(rename = "CVars")]
     pub cvars: BTreeMap<String, toml::Value>,
 }
@@ -36,11 +38,13 @@ impl Default for General {
 #[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
 pub struct Fixes {
     pub streaming_time_slicing: bool,
+    #[serde(rename = "SDFReadback")]
+    pub sdf_readback: bool,
 }
 
 impl Default for Fixes {
     fn default() -> Self {
-        Self { streaming_time_slicing: true }
+        Self { streaming_time_slicing: true, sdf_readback: true }
     }
 }
 
@@ -58,12 +62,22 @@ impl Default for Upscaler {
     }
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize)]
 #[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
 pub struct Bench {
     /// 0 is off.
     pub stats_every_seconds: f64,
     pub uncap: bool,
+    /// "r.Name=value" or the key of a fix; empty is off.
+    pub compare: String,
+    pub compare_seconds: f64,
+    pub compare_after_seconds: f64,
+}
+
+impl Default for Bench {
+    fn default() -> Self {
+        Self { stats_every_seconds: 0.0, uncap: false, compare: String::new(), compare_seconds: 4.0, compare_after_seconds: 100.0 }
+    }
 }
 
 impl Bench {
@@ -74,6 +88,19 @@ impl Bench {
         }
         vec![("t.MaxFPS".into(), "0".into()), ("r.VSync".into(), "0".into())]
     }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
+pub struct Experimental {
+    #[serde(rename = "RHIThread")]
+    pub rhi_thread: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
+pub struct Console {
+    pub commands: Vec<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -148,9 +175,11 @@ mod tests {
     fn shipped_config_is_the_default() {
         let config: Config = toml::from_str(DEFAULT_CONFIG).expect("SolarOptimizer.toml parses");
         assert!(config.general.enabled && config.general.report && config.fixes.streaming_time_slicing);
+        assert!(config.fixes.sdf_readback);
         assert!(!config.upscaler.enabled && config.cvars.is_empty());
         assert!(config.bench.stats_every_seconds == 0.0 && config.bench.cvars().is_empty());
         assert!(!config.profile.enabled && config.profile.samples_per_second == 500.0);
+        assert!(!config.experimental.rhi_thread && config.console.commands.is_empty());
         assert!(config.upscaler.cvars().is_empty());
     }
 

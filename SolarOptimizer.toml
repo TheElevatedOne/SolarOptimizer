@@ -12,6 +12,10 @@ Report = true
 # The game sets s.LevelStreamingComponentsRegistrationGranularity to 0, so every part of a level that streams
 # in registers within one frame: a hitch each time. This sets the engine's own default, 10 per frame.
 StreamingTimeSlicing = true
+# Every frame the game reads answers from its cloud renderer back from the graphics card, and on Direct3D 11
+# the engine does that in a way that makes the render thread wait until the card has finished the whole
+# previous frame: processor and graphics card take turns. This reads the same answers without the wait.
+SDFReadback = true
 
 [Upscaler]
 # Renders the game at a lower resolution and lets the engine's own temporal upsampling (TAAU) bring it to the
@@ -23,11 +27,27 @@ ScreenPercentage = 77
 # The engine's sharpening after upsampling, 0 (off) to 2.
 Sharpen = 0.5
 
+[Experimental]
+# Gives the renderer's Direct3D calls a thread of their own (Unreal's "RHI thread"). The game ships without it
+# and plays all of a frame's draw calls back on the render thread. Not what the game was tested with: turn it
+# off again if the picture breaks or the game hangs.
+RHIThread = false
+
+# Console commands, run once when the game is up, in order. For example: Commands = ["r.Shadow.MaxResolution 1024"]
+[Console]
+Commands = []
+
 [Bench]
 # For measuring. Writes frame-time statistics to the log every so many seconds; 0 turns it off.
 StatsEverySeconds = 0
 # Removes the frame limit and vsync for as long as the game runs.
 Uncap = false
+# Measures one change: switches it on and off every CompareSeconds, starting CompareAfterSeconds after the
+# game's first frame, and writes both mean frame times to the log. A console variable with the value to try
+# ("r.Shadow.CSM.MaxCascades=2") or the key of a fix ("SDFReadback").
+Compare = ""
+CompareSeconds = 4
+CompareAfterSeconds = 100
 
 [Profile]
 # For finding out where the time goes: samples the call stacks of the busiest threads and writes

@@ -139,6 +139,13 @@ pub fn find_wide_string(text: &str) -> Option<usize> {
     bytes.windows(needle.len()).step_by(2).position(|w| w == needle.as_slice()).map(|i| start + i * 2)
 }
 
+/// Where an ASCII string constant of the exe is, with its terminator.
+pub fn find_ascii_string(text: &str) -> Option<usize> {
+    let needle: Vec<u8> = text.bytes().chain(Some(0)).collect();
+    let (start, bytes) = section_bytes(b".rdata")?;
+    bytes.windows(needle.len()).position(|w| w == needle.as_slice()).map(|i| start + i)
+}
+
 /// Every `lea reg, [rip + x]` in the code that produces `target`: the places that use a constant.
 pub fn lea_references(target: usize) -> Vec<usize> {
     let Some((start, bytes)) = section_bytes(b".text") else { return Vec::new() };
@@ -257,6 +264,38 @@ pub fn write_pointer(slot: *mut usize, value: usize) -> Option<usize> {
         let _ = VirtualProtect(slot.cast(), 8, old, &mut unused);
         Some(previous)
     }
+}
+
+/// The console manager, once `hook` has found it.
+pub fn manager() -> Option<usize> {
+    Some(MANAGER.load(Ordering::Acquire)).filter(|m| *m != 0)
+}
+
+/// The slot of the console manager's vtable that holds `function`. The hooked slot holds this mod's function,
+/// which no caller asks for.
+pub fn manager_slot(function: usize) -> Option<usize> {
+    let manager = manager()?;
+    // SAFETY: the manager's vtable has more than 40 entries in 4.25; reading stops at 64.
+    unsafe {
+        let vtable = *(manager as *const *const usize);
+        (0..64).find(|&i| *vtable.add(i) == function)
+    }
+}
+
+/// The one place in the code that matches `pattern` (`None` is any byte), or nothing if there are several.
+pub fn find_code(pattern: &[Option<u8>]) -> Option<usize> {
+    let (start, bytes) = section_bytes(b".text")?;
+    let first = pattern.first().copied().flatten()?;
+    let mut found = None;
+    for i in 0..bytes.len().saturating_sub(pattern.len()) {
+        if bytes[i] == first && pattern.iter().zip(&bytes[i..]).all(|(p, b)| p.is_none_or(|p| p == *b)) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(start + i);
+        }
+    }
+    found
 }
 
 pub fn wide(text: &str) -> Vec<u16> {

@@ -13,13 +13,16 @@ use windows::Win32::{
 use crate::{
     bench::Bench,
     config::{self, Config},
+    console,
     cvars::Pinned,
-    dump, log, profile, ue,
+    dump, log, profile, readback, rhithread, ue,
 };
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 /// The report waits until the game has drawn this many frames: by then its own settings are applied.
 const REPORT_AT_FRAME: u64 = 900;
+/// When the experimental switches and the console commands run: the engine is up, the title screen shows.
+const COMMANDS_AT_FRAME: u64 = 600;
 
 /// What the report lists: the variables that decide how much the game renders.
 const REPORTED: &[&str] = &[
@@ -57,6 +60,8 @@ struct State {
     report: bool,
     bench: Bench,
     directory: PathBuf,
+    rhi_thread: bool,
+    commands: Vec<String>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -89,6 +94,13 @@ fn run(dir: &Path) {
     }
     if command_line().to_ascii_lowercase().contains("-dx12") {
         log!("warning: started with -dx12. The game's Direct3D 12 renderer crashes on Proton when a save loads; remove it.");
+    }
+
+    if config.fixes.sdf_readback {
+        // The renderer's vtable is patched before the renderer exists, so the first frame already uses it.
+        if let Err(e) = readback::install(std::env::var_os("SOLAROPT_VERIFY_READBACK").is_some()) {
+            log!("SDF readback: not fixed: {e}");
+        }
     }
 
     let priority = match config.general.priority.to_ascii_lowercase().as_str() {
@@ -130,8 +142,10 @@ fn run(dir: &Path) {
         frame: 0,
         pinned: Pinned::new(values, priority),
         report: config.general.report,
-        bench: Bench::new(config.bench.stats_every_seconds),
+        bench: Bench::new(&config.bench),
         directory: dir.to_path_buf(),
+        rhi_thread: config.experimental.rhi_thread,
+        commands: config.console.commands.clone(),
     });
     match ue::hook(singleton, on_frame) {
         Ok(()) => log!("hooked the frame update; {count} console variables to keep"),
@@ -168,6 +182,25 @@ fn on_frame() {
     }
     state.frame += 1;
     state.pinned.tick(state.frame);
+    if state.bench.enabled() && state.frame % 3000 == 0 {
+        if let Some((fast, waited)) = readback::counts() {
+            log!("SDF readback: {fast} reads without waiting, {waited} the engine's way");
+        }
+    }
+    if state.frame == COMMANDS_AT_FRAME {
+        if state.rhi_thread {
+            match rhithread::enable() {
+                Ok(result) => log!("RHI thread: {result}"),
+                Err(e) => log!("RHI thread: not turned on: {e}"),
+            }
+        }
+        for command in &state.commands {
+            match console::exec(command) {
+                Ok(output) => log!("> {command}{}{output}", if output.is_empty() { "" } else { ": " }),
+                Err(e) => log!("> {command}: not run: {e}"),
+            }
+        }
+    }
     if state.report && state.frame == REPORT_AT_FRAME {
         report();
     }
