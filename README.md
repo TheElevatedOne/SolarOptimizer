@@ -20,6 +20,10 @@ That is why the game's graphics settings change so little.
 
 ## Features
 
+All fixes together, flying back and forth over the border of an area with 4 cores, 1080p and the highest graphics
+settings, switched every lap: **74 → 116 fps**, 1 % lows **31 → 53 fps**, the slowest half second, while the area
+loads, **39 → 71 fps**.
+
 - **Cloud readback fix** (`SDFReadback`, on). Every frame the game reads answers from its cloud renderer back
   from the graphics card. The engine's Direct3D 11 code does that in a way that makes the render thread wait
   until the card has finished the whole previous frame, so processor and card take turns. The mod reads the
@@ -46,8 +50,8 @@ That is why the game's graphics settings change so little.
   area loads. Now the processor's own instructions and libdeflate do it, with the same result.
 - **Loading wait fix** (`LoadingWait`, on). While the thread that loads the world waited for the disk, it asked over
   and over whether something had arrived. Now it sleeps until something does. Together with the file reading fix, in
-  the slowest half second of loading: **63 → 70 fps** on 4 cores, where an area is also there half a second
-  earlier; 110 → 117 fps on 16 threads.
+  the slowest half second of loading on 4 cores: 63 → 70 fps in one run, 68 → 70 in another, 1 % lows 47 → 55 fps,
+  and an area is there half a second earlier. On 16 threads 110 → 117 fps.
 - **Presets** (`[Preset]`, off). `Balanced` and `Performance` cut shadow work and ambient occlusion. They are
   limits, so they never give more than the game's own setting. Balanced: 9.6 → 8.9 ms, Performance another 5 %.
 - **`[Upscaler]`** (off). Lowers `r.ScreenPercentage` and turns on temporal anti-aliasing with

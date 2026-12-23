@@ -2,7 +2,9 @@
 
 ## 0.2.0 (unreleased)
 
-The first fix in the game's own code, and the tools that found it.
+The first fixes in the game's own code, and the tools that found them. All of them together on 4 cores, 1080p, highest
+graphics settings, flying over the border of an area, switched every lap: 74 to 116 fps, 1 % lows 31 to 53 fps, the
+slowest half second 39 to 71 fps.
 
 - Fix `SDFReadback` (on by default): every frame the game reads answers from its cloud renderer back from the
   graphics card, and on Direct3D 11 the engine made the render thread wait for the card to finish the whole
@@ -32,7 +34,7 @@ The first fix in the game's own code, and the tools that found it.
   every freed block back to the system while holding the one lock all threads need for memory, over ten thousand
   times a second during loading. Freed blocks are now kept for a second for the next request, and the rest is
   given back by a thread of its own. Same flight: 70 to 85 fps in the slowest half second, worst frame 41 to
-  31 ms.
+  31 ms. On 4 cores 68 to 71 fps in the slowest half second, the average unchanged.
 - Fix `MessagePolling` (on by default), against drops after an area was unloaded: for every object the garbage
   collector deletes, the game thread also looked for messages to its window. Now once per millisecond. The
   worst frame of an unload: 36 to 31 ms.
@@ -47,8 +49,8 @@ The first fix in the game's own code, and the tools that found it.
   libdeflate do it. The game's own check of the checksums stays as it is.
 - Fix `LoadingWait` (on by default): the thread that loads the world kept asking whether the disk had answered, two
   thirds of a processor core for nothing. Now it sleeps in the engine's own wait function. Both together on 4 cores:
-  63 to 70 fps in the slowest half second, 1 % lows 46 to 56 fps, and an area is there half a second earlier
-  (measured before the checksums were added). On 16 threads 110 to 117 fps in the slowest half second.
+  63 to 70 fps in the slowest half second in one run, 68 to 70 in another, 1 % lows 47 to 55 fps, and an area is
+  there half a second earlier. On 16 threads 110 to 117 fps in the slowest half second.
 - `[Console] Commands`.
 - `[Bench] Compare`: switches one fix or console variable on and off in turns and logs both frame times. Names
   joined with `+` are switched together.
