@@ -14,7 +14,6 @@ pub struct Config {
     pub bench: Bench,
     pub profile: Profile,
     pub preset: Preset,
-    pub experimental: Experimental,
     pub console: Console,
     #[serde(rename = "CVars")]
     pub cvars: BTreeMap<String, toml::Value>,
@@ -42,11 +41,15 @@ pub struct Fixes {
     #[serde(rename = "SDFReadback")]
     pub sdf_readback: bool,
     pub debug_name_lookups: bool,
+    pub memory_release: bool,
+    pub message_polling: bool,
+    #[serde(rename = "RHIThread")]
+    pub rhi_thread: bool,
 }
 
 impl Default for Fixes {
     fn default() -> Self {
-        Self { streaming_time_slicing: true, sdf_readback: true, debug_name_lookups: true }
+        Self { streaming_time_slicing: true, sdf_readback: true, debug_name_lookups: true, memory_release: true, message_polling: true, rhi_thread: true }
     }
 }
 
@@ -152,13 +155,6 @@ impl Bench {
 
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
-pub struct Experimental {
-    #[serde(rename = "RHIThread")]
-    pub rhi_thread: bool,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
 pub struct Console {
     pub commands: Vec<String>,
 }
@@ -172,12 +168,13 @@ pub struct Profile {
     pub samples_per_second: f64,
     pub threads: usize,
     pub ticks: bool,
+    pub drops: bool,
     pub dump: bool,
 }
 
 impl Default for Profile {
     fn default() -> Self {
-        Self { enabled: false, start_after_seconds: 100.0, seconds: 60.0, samples_per_second: 500.0, threads: 10, ticks: true, dump: false }
+        Self { enabled: false, start_after_seconds: 100.0, seconds: 60.0, samples_per_second: 500.0, threads: 10, ticks: true, drops: false, dump: false }
     }
 }
 
@@ -237,12 +234,13 @@ mod tests {
     fn shipped_config_is_the_default() {
         let config: Config = toml::from_str(DEFAULT_CONFIG).expect("SolarOptimizer.toml parses");
         assert!(config.general.enabled && config.general.report && config.fixes.streaming_time_slicing);
-        assert!(config.fixes.sdf_readback && config.fixes.debug_name_lookups);
+        assert!(config.fixes.sdf_readback && config.fixes.debug_name_lookups && config.fixes.rhi_thread);
+        assert!(config.fixes.memory_release && config.fixes.message_polling);
         assert_eq!(config.preset.limits(), Some(Vec::new()));
         assert!(!config.upscaler.enabled && config.cvars.is_empty());
         assert!(config.bench.stats_every_seconds == 0.0 && config.bench.cvars().is_empty());
         assert!(!config.profile.enabled && config.profile.samples_per_second == 500.0);
-        assert!(!config.experimental.rhi_thread && config.console.commands.is_empty());
+        assert!(config.console.commands.is_empty());
         assert!(config.upscaler.cvars().is_empty());
     }
 

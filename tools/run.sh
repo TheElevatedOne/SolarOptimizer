@@ -91,7 +91,7 @@ start() {
     rm -f "$BIN/xinput1_3.dll"
     cp "$DLL" "$BIN/dxgi.dll"
     cp "$config" "$BIN/SolarOptimizer.toml"
-    rm -f "$BIN/SolarOptimizer.log" "$BIN"/SolarOptimizer.profile*.txt "$BIN/SolarOptimizer.ticks.txt" "$BIN/SolarOptimizer.objects.txt"
+    rm -f "$BIN/SolarOptimizer.log" "$BIN"/SolarOptimizer.profile*.txt "$BIN/SolarOptimizer.ticks.txt" "$BIN/SolarOptimizer.objects.txt" "$BIN/SolarOptimizer.frames.csv"
     python3 -c 'import sys; open(sys.argv[1], "w").write("0 0 0 0 0 0 0\n")' "$RIG/pad.txt"
     echo "dxgi.maxDeviceMemory = 4096" > "$RIG/dxvk.conf"
 
@@ -176,7 +176,7 @@ stop() {
         local out=$RIG/runs/$started-$label
         mkdir -p "$out"
         cp "$BIN/SolarOptimizer.log" "$BIN/SolarOptimizer.toml" "$out/"
-        cp "$BIN"/SolarOptimizer.profile*.txt "$BIN"/SolarOptimizer.ticks.txt "$BIN"/SolarOptimizer.objects.txt "$out/" 2>/dev/null || true
+        cp "$BIN"/SolarOptimizer.profile*.txt "$BIN"/SolarOptimizer.ticks.txt "$BIN"/SolarOptimizer.objects.txt "$BIN"/SolarOptimizer.frames.csv "$BIN"/SolarOptimizer.tiles.txt "$out/" 2>/dev/null || true
         echo "$out"
     fi
 }

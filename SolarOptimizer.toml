@@ -20,6 +20,19 @@ SDFReadback = true
 # all names (measures the text, hashes it, searches under a lock), only to have it at hand for an error
 # message. 7 % of the render thread. Skipped: the name is not used for anything else.
 DebugNameLookups = true
+# The engine's memory allocator gives every freed block back to the system while it holds the one lock that all
+# threads need for memory: over ten thousand times a second while an area of the world loads. Now freed blocks
+# are kept for a second for the next request, and the rest is given back by a thread of its own.
+MemoryRelease = true
+# When the engine deletes objects, after an area was unloaded, it asks for each one whether the renderer is done
+# with it, and every time also looks for messages to the game's window. That takes longer than the deleting,
+# above all on Wine. Now it looks at most once per millisecond.
+MessagePolling = true
+# Gives the renderer's Direct3D calls a thread of their own (Unreal's "RHI thread"). The engine can do that, but
+# the game leaves it off and plays all of a frame's draw calls back on the render thread. The biggest gain of all
+# (40 % more fps on 16 threads), little on 4 cores. If the picture breaks or the game hangs, turn this one off
+# first.
+RHIThread = true
 
 [Preset]
 # Cuts that can be seen, for hardware the fixes alone don't get to 60 fps. They are limits: where the game's
@@ -42,13 +55,6 @@ Enabled = false
 ScreenPercentage = 77
 # The engine's sharpening after upsampling, 0 (off) to 2.
 Sharpen = 0.5
-
-[Experimental]
-# Gives the renderer's Direct3D calls a thread of their own (Unreal's "RHI thread"). The game ships without it
-# and plays all of a frame's draw calls back on the render thread. Helps a processor with more than four
-# threads (a quarter less time per frame in the test); with four there is no room for one more thread. Not
-# what the game was tested with: turn it off again if the picture breaks or the game hangs.
-RHIThread = false
 
 # Console commands, run once when the game is up, in order. For example: Commands = ["r.Shadow.MaxResolution 1024"]
 [Console]
@@ -78,6 +84,8 @@ Seconds = 60
 SamplesPerSecond = 500
 # How many threads, the busiest first. The game thread is always one of them.
 Threads = 10
+# Also keeps the slow frames apart (1.5 times as long as usual), in SolarOptimizer.profile-drops.txt.
+Drops = false
 # Also times every actor's and component's tick, by class, into SolarOptimizer.ticks.txt.
 Ticks = true
 # Also writes the engine's classes and functions with their code addresses to SolarOptimizer.objects.txt,

@@ -22,11 +22,20 @@ The first fix in the game's own code, and the tools that found it.
 - `[Preset] Name`: "Balanced" and "Performance", visible cuts as limits on top of the game's own setting
   (shadow casters by size, shadow distance, cascades, ambient occlusion). Measured standing, 4 cores:
   Balanced 9.6 to 8.9 ms, Performance another 5 %.
-- `[Experimental] RHIThread` (off): gives the renderer's Direct3D calls their own thread, which the engine can
+- Fix `RHIThread` (on by default): gives the renderer's Direct3D calls their own thread, which the engine can
   do but this game never switched on. Two things made it useless and are fixed with it: the cloud answers are
   read without waiting for that thread, and last frame's occlusion results are fetched without stopping it.
-  Standing still, switched every 4 seconds: 11.8 to 8.8 ms per frame on 16 threads, 6 % on 4 cores (which
-  are full by then). Not yet tested for long.
+  Flying over the border of an area, 1080p Ultra, 16 threads, switched every lap: 119 to 167 fps, and 84 to
+  102 fps in the slowest half second, while the area loads. On 4 cores:
+  102 to 106 fps, the slowest half second unchanged.
+- Fix `MemoryRelease` (on by default), against drops while an area loads: the engine's memory allocator gave
+  every freed block back to the system while holding the one lock all threads need for memory, over ten thousand
+  times a second during loading. Freed blocks are now kept for a second for the next request, and the rest is
+  given back by a thread of its own. Same flight: 70 to 85 fps in the slowest half second, worst frame 41 to
+  31 ms. On 4 cores 90 to 95 fps on average.
+- Fix `MessagePolling` (on by default), against drops after an area was unloaded: for every object the garbage
+  collector deletes, the game thread also looked for messages to its window. Now once per millisecond. The
+  worst frame of an unload: 36 to 31 ms.
 - `[Console] Commands`.
 - `[Bench] Compare`: switches one fix or console variable on and off in turns and logs both frame times.
 

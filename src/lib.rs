@@ -21,6 +21,10 @@ mod game;
 #[cfg(windows)]
 mod log;
 #[cfg(windows)]
+mod memory;
+#[cfg(windows)]
+mod messages;
+#[cfg(windows)]
 mod names;
 #[cfg(windows)]
 mod pad;
@@ -34,6 +38,8 @@ mod readback;
 mod rhithread;
 #[cfg(windows)]
 mod ticks;
+#[cfg(windows)]
+mod tour;
 #[cfg(windows)]
 mod ue;
 #[cfg(windows)]

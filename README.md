@@ -28,10 +28,17 @@ That is why the game's graphics settings change so little.
   shader parameter table in the engine's table of all names, only to have it for an error message. Skipped:
   **10.1 → 9.6 ms**.
   Both fixes together on a roaming route: **13.4 → 9.6 ms** (75 → 104 fps).
+- **RHI thread** (`RHIThread`, on). Gives the Direct3D calls a thread of their own, which the engine supports but
+  this game never used: **119 → 167 fps** on 16 threads at 1080p Ultra. With 4 cores there is little room for one
+  more thread: 102 → 106 fps.
+- **Memory release fix** (`MemoryRelease`, on). While an area loads, the engine gave thousands of memory blocks per
+  second back to the system, holding a lock every other thread was waiting for. They are now kept for the next
+  request or given back on a separate thread. In the slowest half second of loading: **70 → 85 fps**, with the RHI
+  thread **102 fps**.
+- **Message polling fix** (`MessagePolling`, on). After an area was unloaded, the game looked for window messages
+  once for every deleted object. Now once per millisecond.
 - **Presets** (`[Preset]`, off). `Balanced` and `Performance` cut shadow work and ambient occlusion. They are
   limits, so they never give more than the game's own setting. Balanced: 9.6 → 8.9 ms, Performance another 5 %.
-- **RHI thread** (`[Experimental]`, off). Gives the Direct3D calls a thread of their own, which the engine
-  supports but this game never used. **11.8 → 8.8 ms** on 16 threads, 6 % on 4 cores.
 - **`[Upscaler]`** (off). Lowers `r.ScreenPercentage` and turns on temporal anti-aliasing with
   `r.TemporalAA.Upsampling`, so the engine also upsamples to the screen's resolution, then sharpens. For a slow
   graphics card: at 3840x2160, where the card was the limit, half the resolution took 31 % off the frame. The game
@@ -69,11 +76,13 @@ To remove the mod, delete `dxgi.dll`, `SolarOptimizer.toml` and `SolarOptimizer.
 | `Fixes` | `StreamingTimeSlicing` | `true` | Sets `s.LevelStreamingComponentsRegistrationGranularity` to the engine's default 10 (the game has 0). No gain measured |
 | `Fixes` | `SDFReadback` | `true` | The cloud readback fix |
 | `Fixes` | `DebugNameLookups` | `true` | The debug name fix |
+| `Fixes` | `MemoryRelease` | `true` | The memory release fix |
+| `Fixes` | `MessagePolling` | `true` | The message polling fix |
+| `Fixes` | `RHIThread` | `true` | The RHI thread. If the picture breaks or the game hangs, turn this one off first |
 | `Preset` | `Name` | `"Original"` | `Original`, `Balanced` or `Performance` |
 | `Upscaler` | `Enabled` | `false` | Render at a lower resolution and upsample |
 | `Upscaler` | `ScreenPercentage` | `77` | Rendered share of the screen's width and height, 50 to 100 |
 | `Upscaler` | `Sharpen` | `0.5` | Sharpening after upsampling, 0 to 2 |
-| `Experimental` | `RHIThread` | `false` | The RHI thread. Turn it off again if the picture breaks or the game hangs |
 | `Console` | `Commands` | `[]` | Console commands run once when the game is up; their output goes to the log |
 | `CVars` | any name | | A console variable and the value to keep, for example `"r.VolumetricFog" = 0` |
 
@@ -95,6 +104,11 @@ make dist       # dist/SolarOptimizer-<version>.zip
 offscreen gamescope, a scripted controller, no sound, and `--slow` for 4 cores and 4 GB of reported video
 memory. `tools/profile.py` reads the profiler's output, `tools/decompile.sh` decompiles single functions with
 Ghidra.
+
+For hitches while the world loads, the environment variable `SOLAROPT_TOUR` lets the character fly the same path
+over and over, so every lap loads the same areas (`tools/run.sh start --env "SOLAROPT_TOUR=5 40 0,0,100 0,130,100"`:
+after 5 seconds, 40 m/s, between two points in metres from the start). `[Bench] Compare` then switches with every
+lap, and `tools/drops.py` compares the slowest half second, the worst frame and the time lost. See `src/tour.rs`.
 
 `tools/` also holds the scripts used to read the game: `pak.py` (lists and extracts the encrypted pak; the key is
 not included, give your own in `SOLAR_PAK_KEY`), `disasm.py` and `xref.py` (disassembly helpers).

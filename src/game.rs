@@ -15,13 +15,13 @@ use crate::{
     config::{self, Config},
     console,
     cvars::Pinned,
-    dump, log, names, pad, profile, proxy, readback, rhithread, ue,
+    dump, log, memory, messages, names, pad, profile, proxy, readback, rhithread, tour::Tour, ue,
 };
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 /// The report waits until the game has drawn this many frames: by then its own settings are applied.
 const REPORT_AT_FRAME: u64 = 900;
-/// When the experimental switches and the console commands run: the engine is up, the title screen shows.
+/// When the RHI thread starts and the console commands run: the engine is up, the title screen shows.
 const COMMANDS_AT_FRAME: u64 = 600;
 
 /// What the report lists: the variables that decide how much the game renders.
@@ -59,6 +59,7 @@ struct State {
     pinned: Pinned,
     report: bool,
     bench: Bench,
+    tour: Option<Tour>,
     directory: PathBuf,
     rhi_thread: bool,
     commands: Vec<String>,
@@ -108,12 +109,22 @@ fn run(dir: &Path) {
         }
     }
 
+    if config.fixes.memory_release {
+        if let Err(e) = memory::install() {
+            log!("memory release: left as it is: {e}");
+        }
+    }
+    if config.fixes.message_polling {
+        if let Err(e) = messages::install() {
+            log!("message polling: left as it is: {e}");
+        }
+    }
     if config.fixes.debug_name_lookups {
         if let Err(e) = names::install() {
             log!("debug name lookups: left in: {e}");
         }
     }
-    if config.experimental.rhi_thread || config.bench.compare.iter().any(|c| c.trim().eq_ignore_ascii_case("RHIThread")) {
+    if config.fixes.rhi_thread || config.bench.compare.iter().any(|c| c.trim().eq_ignore_ascii_case("RHIThread")) {
         if let Err(e) = rhithread::install() {
             log!("RHI thread: query results not hooked, the thread will gain little: {e}");
         }
@@ -166,8 +177,9 @@ fn run(dir: &Path) {
         pinned: Pinned::new(values, limits, priority),
         report: config.general.report,
         bench: Bench::new(&config.bench),
+        tour: Tour::from_environment(dir),
         directory: dir.to_path_buf(),
-        rhi_thread: config.experimental.rhi_thread,
+        rhi_thread: config.fixes.rhi_thread,
         commands: config.console.commands.clone(),
     });
     match ue::hook(singleton, on_frame) {
@@ -191,7 +203,8 @@ fn on_frame() {
         Err(std::sync::TryLockError::WouldBlock) => return,
     };
     let Some(state) = guard.as_mut() else { return };
-    if state.bench.frame().is_none() && state.frame > 0 {
+    let ms = state.bench.frame();
+    if ms.is_none() && state.frame > 0 {
         return;
     }
     if state.frame == 0 {
@@ -212,11 +225,18 @@ fn on_frame() {
         if std::env::var_os("SOLAROPT_LOCK_STATS").is_some() {
             log!("structured buffer locks after {} frames: {}", state.frame, readback::kinds());
         }
+        let (asked, looked) = messages::counts();
+        if asked > 0 {
+            log!("message polling: asked {asked} times, looked {looked} times");
+        }
         if rhithread::asked() > 0 {
             log!("RHI thread: {} query results fetched without stopping it", rhithread::asked());
         }
     }
     rhithread::poll();
+    if let (Some(tour), Some(ms)) = (&mut state.tour, ms) {
+        tour.frame(ms, &state.bench.switched());
+    }
     if state.frame == COMMANDS_AT_FRAME {
         if state.rhi_thread {
             rhithread::request(true);

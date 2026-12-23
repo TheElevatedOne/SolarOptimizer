@@ -22,6 +22,8 @@ struct Compare {
     sums: [f64; 2],
     frames: [u64; 2],
     turns: u32,
+    /// The test flight's lap it last switched on.
+    lap: u64,
 }
 
 enum Switch {
@@ -49,7 +51,7 @@ impl Compare {
             Some((name, value)) => Switch::CVar { name: name.trim().into(), value: wide(value.trim()), original: None, cvar: None },
             None => Switch::Fix(what.into()),
         };
-        Some(Self { what, seconds: seconds.max(1.0), started: false, on: true, since: Instant::now(), sums: [0.0; 2], frames: [0; 2], turns: 0 })
+        Some(Self { what, seconds: seconds.max(1.0), started: false, on: true, since: Instant::now(), sums: [0.0; 2], frames: [0; 2], turns: 0, lap: 0 })
     }
 
     fn name(&self) -> String {
@@ -96,10 +98,17 @@ impl Compare {
                 if name.eq_ignore_ascii_case("Fixes") {
                     crate::readback::set_enabled(on);
                     crate::names::set_enabled(on);
+                    crate::memory::set_enabled(on);
+                    crate::messages::set_enabled(on);
+                    crate::rhithread::request(on);
                 } else if name.eq_ignore_ascii_case("SDFReadback") {
                     crate::readback::set_enabled(on);
                 } else if name.eq_ignore_ascii_case("DebugNameLookups") {
                     crate::names::set_enabled(on);
+                } else if name.eq_ignore_ascii_case("MemoryRelease") {
+                    crate::memory::set_enabled(on);
+                } else if name.eq_ignore_ascii_case("MessagePolling") {
+                    crate::messages::set_enabled(on);
                 } else if name.eq_ignore_ascii_case("RHIThread") {
                     crate::rhithread::request(on);
                 }
@@ -121,6 +130,7 @@ impl Compare {
             self.started = true;
             self.set(false);
             self.since = now;
+            self.lap = crate::tour::LAP.load(std::sync::atomic::Ordering::Relaxed);
             log!("compare {}: started", self.name());
             return;
         }
@@ -129,7 +139,11 @@ impl Compare {
             self.sums[self.on as usize] += ms;
             self.frames[self.on as usize] += 1;
         }
-        if elapsed >= self.seconds {
+        // On a test flight a turn is a lap, so both sides see the same loading.
+        let lap = crate::tour::LAP.load(std::sync::atomic::Ordering::Relaxed);
+        let over = if lap > 0 { lap != self.lap } else { elapsed >= self.seconds };
+        if over {
+            self.lap = lap;
             self.set(!self.on);
             self.since = now;
             self.turns += 1;
@@ -176,6 +190,14 @@ impl Bench {
         self.every > 0.0
     }
 
+    /// What is being compared at the moment and whether it is on, for the test flight's list of frames.
+    pub fn switched(&self) -> String {
+        match &self.compare {
+            Some(c) if c.started => format!("{}:{}", c.name(), if c.on { "on" } else { "off" }),
+            _ => "-".into(),
+        }
+    }
+
     /// Called from the frame hook. Returns the frame's time in milliseconds, or `None` for the first
     /// call and for a repeated call within the same frame.
     pub fn frame(&mut self) -> Option<f64> {
@@ -191,15 +213,15 @@ impl Bench {
             return None;
         }
         if let Some(compare) = &mut self.compare {
-            if now.duration_since(self.first).as_secs_f64() >= self.compare_after {
+            let flying = crate::tour::LAP.load(std::sync::atomic::Ordering::Relaxed);
+            if flying > 1 || flying == 0 && now.duration_since(self.first).as_secs_f64() >= self.compare_after {
                 compare.frame(now, ms);
                 if self.turns_each > 0 && compare.turns >= self.turns_each {
                     if compare.turns % 8 != 0 {
                         compare.report();
                     }
-                    // Back to how the config has it: fixes are on, everything else is off.
-                    let fix = matches!(&compare.what, Switch::Fix(name) if !name.eq_ignore_ascii_case("RHIThread"));
-                    compare.set(fix);
+                    // Back to the default: fixes are on, everything else is off.
+                    compare.set(matches!(compare.what, Switch::Fix(_)));
                     self.compare = self.queue.pop().and_then(|what| Compare::new(&what, self.seconds));
                     if self.compare.is_none() {
                         log!("compare: done");

@@ -341,6 +341,14 @@ pub fn write_code(address: usize, bytes: &[u8]) -> bool {
     }
 }
 
+/// Makes the function at `address` (12 bytes or longer) jump to `hook`. Nothing may be running it.
+pub fn redirect(address: usize, hook: usize) -> bool {
+    // mov rax, hook; jmp rax
+    let mut jump = [0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0];
+    jump[2..10].copy_from_slice(&hook.to_le_bytes());
+    write_code(address, &jump)
+}
+
 /// The console manager, once `hook` has found it.
 pub fn manager() -> Option<usize> {
     Some(MANAGER.load(Ordering::Acquire)).filter(|m| *m != 0)

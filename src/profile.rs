@@ -388,8 +388,26 @@ struct Target {
     id: u32,
     handle: Handle,
     teb: *const u64,
-    cpu_start: f64,
-    samples: u64,
+    cpu_last: f64,
+    /// Usual and slow stretches.
+    cpu: [f64; 2],
+    samples: [u64; 2],
+}
+
+/// A frame that took this much longer than the median of the last `USUAL` frames belongs to a drop.
+const DROP: f64 = 1.5;
+const USUAL: usize = 400;
+/// How often the files are written while sampling: a run that ends early still leaves its results.
+const WRITE_EVERY: Duration = Duration::from_secs(10);
+
+/// What the sampler has seen, split into usual frames (0) and drops (1).
+#[derive(Default)]
+struct Samples {
+    /// Every stack once, and how often it was seen.
+    stacks: HashMap<Vec<u64>, usize>,
+    counts: Vec<[u32; 2]>,
+    seconds: [f64; 2],
+    frames: [u64; 2],
 }
 
 /// Walks the stack of a stopped thread, leaf first. Returns the number of frames written to `out`; a frame is
@@ -435,8 +453,63 @@ unsafe fn walk(modules: &[Module], context: &mut Context, low: u64, high: u64, o
     depth
 }
 
+/// Writes the profile, and the one of the drops if they are kept apart.
+fn write(directory: &Path, settings: &config::Profile, game: u32, targets: &[Target], modules: &[Module], samples: &Samples) {
+    let names = NAMES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let files = [(0, "SolarOptimizer.profile.txt"), (1, "SolarOptimizer.profile-drops.txt")];
+    for (kind, file) in files.into_iter().take(1 + settings.drops as usize) {
+        let mut text = String::new();
+        let _ = writeln!(text, "SolarOptimizer profile 1\nseconds {:.2}\nframes {}\nhz {:.0}", samples.seconds[kind], samples.frames[kind], settings.samples_per_second);
+        for (slot, target) in targets.iter().enumerate() {
+            let name = if target.id == game {
+                "GameThread"
+            } else {
+                names.iter().find(|n| n.0 == target.id).map_or("unnamed", |n| n.1.as_str())
+            };
+            let _ = writeln!(text, "thread {slot} {} {:.0} {} {name}", target.id, target.cpu[kind], target.samples[kind]);
+        }
+        for (i, module) in modules.iter().enumerate() {
+            let _ = writeln!(text, "module {i} {:x} {}", module.size, module.name);
+        }
+        let mut ids: HashMap<u64, usize> = HashMap::new();
+        let mut lines = String::new();
+        for (stack, &id) in &samples.stacks {
+            let count = samples.counts[id][kind];
+            if count == 0 {
+                continue;
+            }
+            let _ = write!(lines, "stack {} {count}", stack[0]);
+            for &frame in &stack[1..] {
+                let next_id = ids.len();
+                let id = *ids.entry(frame).or_insert_with(|| {
+                    if frame == u64::MAX {
+                        let _ = writeln!(text, "frame {next_id} - 0 -");
+                    } else {
+                        let (module, rva) = ((frame >> 32) as usize, frame as u32);
+                        let export = modules[module].export(rva).unwrap_or("-");
+                        let _ = writeln!(text, "frame {next_id} {module} {rva:x} {export}");
+                    }
+                    next_id
+                });
+                let _ = write!(lines, " {id}");
+            }
+            lines.push('\n');
+        }
+        text.push_str(&lines);
+        let path = directory.join(file);
+        match std::fs::write(&path, text) {
+            Ok(()) => log!("profile: {} frames in {:.1} s written to {}", samples.frames[kind], samples.seconds[kind], path.display()),
+            Err(e) => log!("profile: couldn't write {}: {e}", path.display()),
+        }
+    }
+}
+
 /// The profiler's thread: waits, measures, writes the file.
 pub fn run(settings: config::Profile, directory: &Path) {
+    // In a test flight the time counts from its start.
+    while std::env::var_os("SOLAROPT_TOUR").is_some() && !crate::tour::STARTED.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
     std::thread::sleep(Duration::from_secs_f64(settings.start_after_seconds.max(0.0)));
     let hz = settings.samples_per_second.clamp(10.0, 2000.0);
     let seconds = settings.seconds.clamp(1.0, 3600.0);
@@ -457,15 +530,17 @@ pub fn run(settings: config::Profile, directory: &Path) {
                     CloseHandle(handle);
                     return None;
                 }
-                Some(Target { id, handle, teb: info.teb, cpu_start: cpu_ms(handle), samples: 0 })
+                Some(Target { id, handle, teb: info.teb, cpu_last: cpu_ms(handle), cpu: [0.0; 2], samples: [0; 2] })
             })
             .collect();
 
-        // The busiest threads over two seconds, and always the game thread.
+        // The busiest threads over two seconds, and always the game's own and the one that loads.
         std::thread::sleep(Duration::from_secs(2));
         let game = GAME_THREAD.load(Ordering::Relaxed);
+        let names = NAMES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let always = |id: u32| id == game || names.iter().any(|n| n.0 == id && n.1.contains("AsyncLoading"));
         let mut busy: Vec<(f64, usize)> =
-            targets.iter().enumerate().map(|(i, t)| (cpu_ms(t.handle) - t.cpu_start + if t.id == game { 1e9 } else { 0.0 }, i)).collect();
+            targets.iter().enumerate().map(|(i, t)| (cpu_ms(t.handle) - t.cpu_last + if always(t.id) { 1e9 } else { 0.0 }, i)).collect();
         busy.sort_by(|a, b| b.0.total_cmp(&a.0));
         let keep: Vec<usize> = busy.iter().take(settings.threads.clamp(1, 64)).map(|b| b.1).collect();
         let mut index = 0;
@@ -493,17 +568,36 @@ pub fn run(settings: config::Profile, directory: &Path) {
         log!("profile: sampling {} threads at {hz:.0} Hz for {seconds:.0} s", targets.len());
         SetThreadPriority(GetCurrentThread(), 2);
         for target in &mut targets {
-            target.cpu_start = cpu_ms(target.handle);
+            target.cpu_last = cpu_ms(target.handle);
         }
-        let frames_start = FRAMES.load(Ordering::Relaxed);
         let start = Instant::now();
         let period = Duration::from_secs_f64(1.0 / hz);
         let mut next = start + period;
-        let mut stacks: HashMap<Vec<u64>, u32> = HashMap::new();
+        let mut samples = Samples::default();
+        // The samples of the current frame. How long it took is only known when it ends.
+        let mut seen: Vec<(usize, usize)> = Vec::new();
+        let (mut frame, mut frame_start) = (FRAMES.load(Ordering::Relaxed), start);
+        let mut history: std::collections::VecDeque<f64> = std::collections::VecDeque::new();
+        let mut usual = f64::MAX;
+        let mut written = start;
         let mut context = Context([0; 1232]);
         let mut frames = [0u64; MAX_DEPTH];
         let mut key = Vec::with_capacity(MAX_DEPTH + 1);
         while start.elapsed().as_secs_f64() < seconds {
+            if !crate::tour::SAMPLING.load(Ordering::Relaxed) {
+                if written.elapsed() >= WRITE_EVERY && samples.frames[0] > 0 {
+                    write(directory, &settings, game, &targets, &modules, &samples);
+                    written = Instant::now();
+                }
+                std::thread::sleep(Duration::from_millis(5));
+                (frame, frame_start) = (FRAMES.load(Ordering::Relaxed), Instant::now());
+                seen.clear();
+                for target in &mut targets {
+                    target.cpu_last = cpu_ms(target.handle);
+                }
+                next = frame_start + period;
+                continue;
+            }
             for (slot, target) in targets.iter_mut().enumerate() {
                 if SuspendThread(target.handle) == u32::MAX {
                     continue;
@@ -520,74 +614,61 @@ pub fn run(settings: config::Profile, directory: &Path) {
                 if depth == 0 {
                     continue;
                 }
-                target.samples += 1;
                 key.clear();
                 key.push(slot as u64);
                 key.extend(frames[..depth].iter().rev());
-                match stacks.get_mut(key.as_slice()) {
-                    Some(count) => *count += 1,
+                let id = match samples.stacks.get(key.as_slice()) {
+                    Some(id) => *id,
                     None => {
-                        stacks.insert(key.clone(), 1);
+                        samples.stacks.insert(key.clone(), samples.counts.len());
+                        samples.counts.push([0; 2]);
+                        samples.counts.len() - 1
                     }
-                }
+                };
+                seen.push((slot, id));
             }
             let now = Instant::now();
+            let current = FRAMES.load(Ordering::Relaxed);
+            if current != frame {
+                let ms = (now - frame_start).as_secs_f64() * 1000.0;
+                let kind = (settings.drops && ms > usual * DROP) as usize;
+                for (slot, id) in seen.drain(..) {
+                    samples.counts[id][kind] += 1;
+                    targets[slot].samples[kind] += 1;
+                }
+                for target in &mut targets {
+                    let cpu = cpu_ms(target.handle);
+                    target.cpu[kind] += cpu - target.cpu_last;
+                    target.cpu_last = cpu;
+                }
+                samples.seconds[kind] += ms / 1000.0;
+                samples.frames[kind] += current - frame;
+                history.push_back(ms);
+                if history.len() > USUAL {
+                    history.pop_front();
+                }
+                if history.len() % 16 == 0 || usual == f64::MAX {
+                    let mut sorted: Vec<f64> = history.iter().copied().collect();
+                    sorted.sort_by(f64::total_cmp);
+                    usual = if sorted.len() < 30 { f64::MAX } else { sorted[sorted.len() / 2] };
+                }
+                (frame, frame_start) = (current, now);
+            }
             if next > now {
                 std::thread::sleep(next - now);
             }
             next = next.max(now) + period;
         }
-        let elapsed = start.elapsed().as_secs_f64();
-        let drawn = FRAMES.load(Ordering::Relaxed) - frames_start;
-
         if ticks {
-            ticks::report(directory, drawn, elapsed);
+            ticks::report(directory, samples.frames[0] + samples.frames[1], samples.seconds[0] + samples.seconds[1]);
         }
         if settings.dump {
             dump::REQUESTED.store(true, Ordering::Release);
         }
 
-        let names = NAMES.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let mut text = String::new();
-        let _ = writeln!(text, "SolarOptimizer profile 1\nseconds {elapsed:.2}\nframes {drawn}\nhz {hz:.0}");
-        for (slot, target) in targets.iter().enumerate() {
-            let name = if target.id == game {
-                "GameThread"
-            } else {
-                names.iter().find(|n| n.0 == target.id).map_or("unnamed", |n| n.1.as_str())
-            };
-            let cpu = cpu_ms(target.handle) - target.cpu_start;
-            let _ = writeln!(text, "thread {slot} {} {cpu:.0} {} {name}", target.id, target.samples);
+        write(directory, &settings, game, &targets, &modules, &samples);
+        for target in &targets {
             CloseHandle(target.handle);
-        }
-        for (i, module) in modules.iter().enumerate() {
-            let _ = writeln!(text, "module {i} {:x} {}", module.size, module.name);
-        }
-        let mut ids: HashMap<u64, usize> = HashMap::new();
-        let mut lines = String::new();
-        for (stack, count) in &stacks {
-            let _ = write!(lines, "stack {} {count}", stack[0]);
-            for &frame in &stack[1..] {
-                let next_id = ids.len();
-                let id = *ids.entry(frame).or_insert_with(|| {
-                    if frame == u64::MAX {
-                        let _ = writeln!(text, "frame {next_id} - 0 -");
-                    } else {
-                        let (module, rva) = ((frame >> 32) as usize, frame as u32);
-                        let export = modules[module].export(rva).unwrap_or("-");
-                        let _ = writeln!(text, "frame {next_id} {module} {rva:x} {export}");
-                    }
-                    next_id
-                });
-                let _ = write!(lines, " {id}");
-            }
-            lines.push('\n');
-        }
-        text.push_str(&lines);
-        let path = directory.join("SolarOptimizer.profile.txt");
-        match std::fs::write(&path, text) {
-            Ok(()) => log!("profile: {} stacks of {drawn} frames written to {}", stacks.len(), path.display()),
-            Err(e) => log!("profile: couldn't write {}: {e}", path.display()),
         }
     }
 }
