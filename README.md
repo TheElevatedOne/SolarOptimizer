@@ -2,33 +2,41 @@
 
 ![Static Badge](https://img.shields.io/badge/CLAUDE-VIBECODED?style=for-the-badge&logo=claude&label=VIBECODED&labelColor=%23333333&color=%23de7356)
 
-A Solar Ash DLL mod. It fixes an engine setting the game ships wrong, keeps any console variable you choose at
-your value, and can render the game at a lower resolution with the engine's own temporal upsampling.
+A Solar Ash DLL mod that removes waste from the game's renderer. The default settings change nothing you can
+see; cuts that can be seen are presets you turn on.
 
 > [!IMPORTANT]
-> Version 0.1.0 is a restart of the project. The loader, the fix and `[CVars]` use the same code that ran in
-> the game on 2026-11-08 (Proton, RX 6750 XT). `[Upscaler]` and the report are new and have not run in the game
-> yet. The earlier FSR and frame generation work was dropped: it needed the game's Direct3D 12 renderer, which
-> crashes on Proton when a save loads, with or without the mod.
+> Version 0.2.0 is not released. Everything below was measured on one machine: Linux, Proton, DXVK, Ryzen 7
+> 5700X, RX 6750 XT, the game pinned to 4 cores to stand in for an older processor, 1600x900, standing at the
+> first save point of Broken Capital. It has not run on Windows or on a real 4 GB card, and nobody has played
+> a long session with it yet.
 
 ## What the game is
 
 Solar Ash is not Unity. It runs on HeartMonster's fork of **Unreal Engine 4.25**
 (`++HeartMonster+jenkins-GamePackage-CL-59588`) on Direct3D 11, so on Linux everything goes through DXVK.
-Unreal keeps almost every renderer setting in a console variable, and the shipped game has no console. This mod
-is one: it sets variables from a file and keeps them set.
+In the test the frame was limited by the processor, not by the graphics card: half the resolution gave 1 %.
+That is why the game's graphics settings change so little.
 
 ## Features
 
-- **Streaming fix.** The game sets `s.LevelStreamingComponentsRegistrationGranularity=0`, so everything in a
-  level that streams in registers within one frame, a hitch each time. The mod sets the engine's default, 10.
+- **Cloud readback fix** (`SDFReadback`, on). Every frame the game reads answers from its cloud renderer back
+  from the graphics card. The engine's Direct3D 11 code does that in a way that makes the render thread wait
+  until the card has finished the whole previous frame, so processor and card take turns. The mod reads the
+  same bytes without the wait: **14.0 → 10.6 ms** per frame standing, **22.6 → 16.3 ms** while skating.
+- **Debug name fix** (`DebugNameLookups`, on). For every draw call the renderer looked up the name of each
+  shader parameter table in the engine's table of all names, only to have it for an error message. Skipped:
+  **10.1 → 9.6 ms**.
+- **Presets** (`[Preset]`, off). `Balanced` and `Performance` cut shadow work and ambient occlusion. They are
+  limits, so they never give more than the game's own setting. Balanced: 9.6 → 8.9 ms, Performance another 5 %.
+- **RHI thread** (`[Experimental]`, off). Gives the Direct3D calls a thread of their own, which the engine
+  supports but this game never used. **11.8 → 8.8 ms** on 16 threads, 6 % on 4 cores.
+- **`[Upscaler]`** (off). Lowers `r.ScreenPercentage` and turns on `r.TemporalAA.Upsampling`, so the engine's
+  temporal anti-aliasing also upsamples to the screen's resolution, then sharpens. For a slow graphics card:
+  at 3840x2160, where the card was the limit, half the resolution took 31 % off the frame.
 - **`[CVars]`.** Any console variable, set as soon as it exists and set again when the game changes it back.
-  The log says when a name does not exist or the game refuses the value.
-- **`[Upscaler]`** (off by default). Lowers `r.ScreenPercentage` and turns on `r.TemporalAA.Upsampling`, so the
-  engine's temporal anti-aliasing also upsamples to the screen's resolution, then sharpens. Direct3D 11, no
-  extra files. The game's anti-aliasing has to be on.
-- **Report.** Once the game runs, the log lists the variables that decide how much is rendered (resolution
-  scale, anti-aliasing, frame limit, shadows, fog) with their values and who set them.
+- **Measuring tools.** `[Bench]` switches one change on and off every few seconds and logs both frame times;
+  `[Profile]` samples the game's threads and times every ticking class. See [How it was found](#how-it-was-found).
 
 ## Installation
 
@@ -52,11 +60,18 @@ To remove the mod, delete `xinput1_3.dll`, `SolarOptimizer.toml` and `SolarOptim
 | `General` | `Enabled` | `true` | Turns the whole mod off |
 | `General` | `Priority` | `"Console"` | `Console`, `Code` or `Ini`: how firmly values are set. Console beats everything the game sets itself |
 | `General` | `Report` | `true` | Writes the report to the log after 900 frames |
-| `Fixes` | `StreamingTimeSlicing` | `true` | The streaming fix |
+| `Fixes` | `StreamingTimeSlicing` | `true` | Sets `s.LevelStreamingComponentsRegistrationGranularity` to the engine's default 10 (the game has 0). No gain measured |
+| `Fixes` | `SDFReadback` | `true` | The cloud readback fix |
+| `Fixes` | `DebugNameLookups` | `true` | The debug name fix |
+| `Preset` | `Name` | `"Original"` | `Original`, `Balanced` or `Performance` |
 | `Upscaler` | `Enabled` | `false` | Render at a lower resolution and upsample |
 | `Upscaler` | `ScreenPercentage` | `77` | Rendered share of the screen's width and height, 50 to 100 |
 | `Upscaler` | `Sharpen` | `0.5` | Sharpening after upsampling, 0 to 2 |
+| `Experimental` | `RHIThread` | `false` | The RHI thread. Turn it off again if the picture breaks or the game hangs |
+| `Console` | `Commands` | `[]` | Console commands run once when the game is up; their output goes to the log |
 | `CVars` | any name | | A console variable and the value to keep, for example `"r.VolumetricFog" = 0` |
+
+`[Bench]` and `[Profile]` are for measuring and are explained in the file itself.
 
 ## Building
 
@@ -70,7 +85,12 @@ make install    # copy it into the game as xinput1_3.dll, with the config if the
 make dist       # dist/SolarOptimizer-<version>.zip
 ```
 
-`tools/` holds the scripts used to read the game: `pak.py` (lists and extracts the encrypted pak; the key is
+`tools/run.sh` starts the game for a test without touching your install: a copy of the prefix and save, an
+offscreen gamescope, a scripted controller, no sound, and `--slow` for 4 cores and 4 GB of reported video
+memory. `tools/profile.py` reads the profiler's output, `tools/decompile.sh` decompiles single functions with
+Ghidra.
+
+`tools/` also holds the scripts used to read the game: `pak.py` (lists and extracts the encrypted pak; the key is
 not included, give your own in `SOLAR_PAK_KEY`), `disasm.py` and `xref.py` (disassembly helpers).
 
 ## How it works
@@ -78,5 +98,18 @@ not included, give your own in `SOLAR_PAK_KEY`), `disasm.py` and `xref.py` (disa
 The DLL is a proxy for `xinput1_3.dll`: it passes the game's controller calls on to the real one. It finds the
 engine's console manager by the code its inlined getter compiles to, checks the manager's layout against two of
 its functions, and hooks the function the engine calls on the game thread once per frame. No fixed addresses.
+
+The fixes replace entries in the renderer's table of functions or a few bytes of its code. Each place is found
+by its code or by a text it uses and checked first; if one isn't found, that fix stays off and the log says so.
+
+## How it was found
+
+The mod's profiler stops each thread 500 times a second and records where it is. In the first profile the
+render thread spent 44 % of its time asleep in one place: the read of the cloud answers. With that gone it was
+busy 99 % of the time, and the next profile showed the name lookups under the draw calls. `[Bench] Compare`
+then measured each change inside one run, because two runs of the same route differ by more than most fixes.
+What it found about settings, same spot: all shadows are 18 % of the frame, nearly all of it the sun's
+cascades; small shadow casters alone are 7 to 10 %; view distance, fog and distance field AO cost the
+processor nothing.
 
 Not affiliated with Heart Machine or Annapurna Interactive.
