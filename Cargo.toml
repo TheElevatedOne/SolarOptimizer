@@ -1,3 +1,6 @@
+[workspace]
+members = ["installer"]
+
 [package]
 name = "SolarOptimizer"
 version = "0.2.0"

@@ -10,17 +10,28 @@ else
 CARGO        := cargo
 endif
 
+# This machine's paths don't belong in files that other people download.
+export RUSTFLAGS := --remap-path-prefix=$(HOME)=~
+
 DLL          := target/x86_64-pc-windows-gnu/release/SolarOptimizer.dll
 GAME_DIR     ?= $(HOME)/.local/share/Steam/steamapps/common/Solar Ash
 BIN_DIR      := $(GAME_DIR)/Solar/Binaries/Win64
 HOST         := $(shell rustc -vV 2>/dev/null | sed -n 's/^host: //p')
 
-.PHONY: all build test install uninstall dist clean
+.PHONY: all build installer test install uninstall dist clean
 
 all: build
 
 build:
 	$(CARGO) build --release
+
+# What other people download from the repository: the mod, and the Windows installer with the mod inside. The Linux
+# installer is install.sh, which takes the mod from there. Commit download/ after this.
+installer: build
+	$(CARGO) build --release -p solaroptimizer-installer
+	mkdir -p download
+	cp $(DLL) download/dxgi.dll
+	cp $(dir $(DLL))SolarOptimizer-Install.exe $(dir $(DLL))SolarOptimizer-Uninstall.exe download/
 
 # The config tests run on this machine; the DLL itself only runs in the game.
 test:

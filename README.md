@@ -6,10 +6,14 @@ A Solar Ash DLL mod that removes waste from the game's renderer. The default set
 see; cuts that can be seen are presets you turn on.
 
 > [!IMPORTANT]
-> Version 0.2.0 is not released. Everything below was measured on one machine: Linux, Proton, DXVK, Ryzen 7
-> 5700X, RX 6750 XT. "4 cores" means the same processor with the game limited to 4 of its cores, to stand in for
-> an older one; it is still faster than a real one from 2015. It has not run on Windows or on a real 4 GB card,
-> and nobody has played a long session with it yet.
+> Version 0.2.0 is a test version, there is no release yet. **Neither the mod nor its installer has run on Windows
+> so far**, and the mod hasn't run on a real 4 GB card. If something goes wrong, the uninstaller takes everything out
+> again; please [open an issue](https://github.com/TheElevatedOne/SolarOptimizer/issues) with your
+> `SolarOptimizer.log`.
+>
+> Everything below was measured on one machine: Linux, Proton, DXVK, Ryzen 7 5700X, RX 6750 XT. "4 cores" means the
+> same processor with the game limited to 4 of its cores, to stand in for an older one; it is still faster than a
+> real one from 2015.
 
 ## What the game is
 
@@ -71,19 +75,49 @@ loads, **39 → 71 fps**.
 
 ## Installation
 
-1. Copy `dxgi.dll` and `SolarOptimizer.toml` into `Solar Ash/Solar/Binaries/Win64/`. Only one mod can be
-   `dxgi.dll`: move another one (ReShade, an FSR mod) out of the directory first.
-2. On Linux, set the game's Steam launch options, so that Wine loads this file:
+### Windows
+
+Windows 10 or later.
+
+1. Download [SolarOptimizer-Install.exe][install] and run it. It finds the game in your Steam or Epic Games folders,
+   or asks where it is. The file isn't signed, so Windows may say that it protected your PC: choose **More info →
+   Run anyway**.
+2. Start the game as always.
+
+To remove the mod, run [SolarOptimizer-Uninstall.exe][uninstall].
+
+### Linux and Steam Deck
+
+1. Run this in a terminal. It finds the game in your Steam libraries:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/TheElevatedOne/SolarOptimizer/main/install.sh | bash
+   ```
+
+   For a game that is somewhere else, end the line with `| bash -s -- "/path/to/Solar Ash"`.
+2. In Steam, open **Solar Ash → Properties → General** and enter these launch options, so that Proton loads the mod:
 
    ```text
    WINEDLLOVERRIDES="dxgi=n,b" %command%
    ```
 
-3. Start the game. `SolarOptimizer.log` appears next to the DLL and says what was set.
+To remove the mod, run the same line with `uninstall.sh` and clear the launch options.
 
-Controllers are not touched, so Steam Input works as without the mod.
+### What the installers do
 
-To remove the mod, delete `dxgi.dll`, `SolarOptimizer.toml` and `SolarOptimizer.log`.
+They copy `dxgi.dll` (the mod) and `SolarOptimizer.toml` (its settings) into `Solar Ash/Solar/Binaries/Win64/`.
+Installing a newer version keeps your settings. The game can load only one `dxgi.dll`: if another mod's is there
+(ReShade, an FSR mod), it is set aside as `dxgi.dll.before-SolarOptimizer`, and the uninstaller puts it back.
+
+You can also do it by hand: copy [dxgi.dll][dll] and [SolarOptimizer.toml](SolarOptimizer.toml) into that folder. To
+remove the mod, delete both and `SolarOptimizer.log`.
+
+Once the game has started, `SolarOptimizer.log` is next to them and says what was changed. Controllers are not
+touched, so Steam Input works as without the mod.
+
+[install]: https://github.com/TheElevatedOne/SolarOptimizer/raw/main/download/SolarOptimizer-Install.exe
+[uninstall]: https://github.com/TheElevatedOne/SolarOptimizer/raw/main/download/SolarOptimizer-Uninstall.exe
+[dll]: https://github.com/TheElevatedOne/SolarOptimizer/raw/main/download/dxgi.dll
 
 ## Configuration
 
@@ -124,6 +158,7 @@ make build      # target/x86_64-pc-windows-gnu/release/SolarOptimizer.dll
 make test       # the settings file's tests, on this machine
 make install    # copy it into the game as dxgi.dll, with the config if there is none; moves another dxgi.dll aside
 make dist       # dist/SolarOptimizer-<version>.zip
+make installer  # download/: the mod, and the Windows installer and uninstaller; commit it after a change
 ```
 
 `tools/run.sh` starts the game for a test without touching your install: a copy of the prefix and save, an

@@ -1,0 +1,28 @@
+[package]
+name = "solaroptimizer-installer"
+version = "0.2.0"
+edition = "2024"
+description = "Puts SolarOptimizer into Solar Ash on Windows, and takes it out again"
+publish = false
+
+[lib]
+name = "shared"
+path = "src/shared.rs"
+
+[[bin]]
+name = "SolarOptimizer-Install"
+path = "src/install.rs"
+
+[[bin]]
+name = "SolarOptimizer-Uninstall"
+path = "src/uninstall.rs"
+
+[dependencies]
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }

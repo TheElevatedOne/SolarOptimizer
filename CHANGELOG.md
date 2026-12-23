@@ -6,6 +6,9 @@ The first fixes in the game's own code, and the tools that found them. All of th
 graphics settings, flying over the border of an area, switched every lap: 74 to 116 fps, 1 % lows 31 to 53 fps, the
 slowest half second 39 to 71 fps.
 
+- Installers and uninstallers: `SolarOptimizer-Install.exe` and `SolarOptimizer-Uninstall.exe` for Windows, `install.sh`
+  and `uninstall.sh` for Linux and the Steam Deck. They find the game, keep your settings, and set another mod's
+  `dxgi.dll` aside until this one is removed.
 - Fix `SDFReadback` (on by default): every frame the game reads answers from its cloud renderer back from the
   graphics card, and on Direct3D 11 the engine made the render thread wait for the card to finish the whole
   previous frame to do it. The same bytes are now read without the wait. Measured by switching it on and off
