@@ -7,6 +7,9 @@ Enabled = true
 Priority = "Console"
 # Writes the values of the settings that matter for performance to the log once the game runs.
 Report = true
+# Writes a line to the log each time the game slows down for a moment: when, how much, and what was going on, for
+# example an area that loads, or another program that takes the processor.
+DropLog = true
 
 [Fixes]
 # The game sets s.LevelStreamingComponentsRegistrationGranularity to 0, so every part of a level that streams
@@ -39,6 +42,10 @@ FileReading = true
 # While the thread that loads the world waits for the disk, it asks over and over whether something has arrived: two
 # thirds of a processor core for nothing. Now it sleeps until something does.
 LoadingWait = true
+# While an area arrives in the world, the engine takes up to 5 ms of every frame for finishing its objects and up to
+# 5 ms for placing them. At 144 frames per second a whole frame has 7 ms. Now it is a quarter of a usual frame each,
+# and never more than the engine's own.
+LoadingBudget = true
 # Gives the renderer's Direct3D calls a thread of their own (Unreal's "RHI thread"). The engine can do that, but
 # the game leaves it off and plays all of a frame's draw calls back on the render thread. The biggest gain of all
 # (40 % more fps on 16 threads), little on 4 cores. If the picture breaks or the game hangs, turn this one off

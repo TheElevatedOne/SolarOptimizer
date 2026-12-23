@@ -12,11 +12,12 @@ use windows::Win32::{
 
 use crate::{
     bench::Bench,
+    budget::Budget,
     cloth,
     config::{self, Config},
     console,
     cvars::Pinned,
-    dump, files, loader, log, memory, messages, names, pad, profile, proxy, readback, rhithread, tour::Tour, ue,
+    drops, dump, files, loader, log, memory, messages, names, pad, profile, proxy, readback, rhithread, tour::Tour, ue,
 };
 
 const DLL_PROCESS_ATTACH: u32 = 1;
@@ -58,6 +59,7 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *
 struct State {
     frame: u64,
     pinned: Pinned,
+    budget: Option<Budget>,
     report: bool,
     bench: Bench,
     tour: Option<Tour>,
@@ -188,6 +190,7 @@ fn run(dir: &Path) {
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(State {
         frame: 0,
+        budget: config.fixes.loading_budget.then(|| Budget::new(&values.iter().map(|v| v.0.clone()).collect::<Vec<_>>(), priority)),
         pinned: Pinned::new(values, limits, priority),
         report: config.general.report,
         bench: Bench::new(&config.bench),
@@ -202,6 +205,9 @@ fn run(dir: &Path) {
             log!("error: {e}. The mod does nothing.");
             return;
         }
+    }
+    if config.general.drop_log {
+        drops::start();
     }
     if config.profile.enabled {
         let (settings, dir) = (config.profile.clone(), dir.to_path_buf());
@@ -232,6 +238,12 @@ fn on_frame() {
     }
     state.frame += 1;
     state.pinned.tick(state.frame);
+    if let Some(ms) = ms {
+        drops::frame(ms);
+        if let Some(budget) = &mut state.budget {
+            budget.frame(state.frame, ms);
+        }
+    }
     if state.bench.enabled() && state.frame % 3000 == 0 {
         if let Some((direct, fast, waited)) = readback::counts() {
             log!("SDF readback: {direct} reads from memory, {fast} from a finished copy, {waited} the engine's way");

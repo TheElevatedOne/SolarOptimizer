@@ -37,7 +37,7 @@ enum Switch {
 
 /// Switches a fix by its config key, or all of them ("Fixes").
 fn set_fix(name: &str, on: bool) {
-    let fixes: [(&str, fn(bool)); 8] = [
+    let fixes: [(&str, fn(bool)); 9] = [
         ("SDFReadback", crate::readback::set_enabled),
         ("DebugNameLookups", |on| { crate::names::set_enabled(on); }),
         ("MemoryRelease", crate::memory::set_enabled),
@@ -45,6 +45,7 @@ fn set_fix(name: &str, on: bool) {
         ("ClothCooking", crate::cloth::set_enabled),
         ("FileReading", crate::files::set_enabled),
         ("LoadingWait", crate::loader::set_enabled),
+        ("LoadingBudget", crate::budget::set_enabled),
         ("RHIThread", crate::rhithread::request),
     ];
     for (key, set) in fixes {

@@ -26,11 +26,12 @@ pub struct General {
     /// "Console", "Code" or "Ini": the priority the fixes and [CVars] are set with.
     pub priority: String,
     pub report: bool,
+    pub drop_log: bool,
 }
 
 impl Default for General {
     fn default() -> Self {
-        Self { enabled: true, priority: "Console".into(), report: true }
+        Self { enabled: true, priority: "Console".into(), report: true, drop_log: true }
     }
 }
 
@@ -46,6 +47,7 @@ pub struct Fixes {
     pub cloth_cooking: bool,
     pub file_reading: bool,
     pub loading_wait: bool,
+    pub loading_budget: bool,
     #[serde(rename = "RHIThread")]
     pub rhi_thread: bool,
 }
@@ -61,6 +63,7 @@ impl Default for Fixes {
             cloth_cooking: true,
             file_reading: true,
             loading_wait: true,
+            loading_budget: true,
             rhi_thread: true,
         }
     }
@@ -250,6 +253,7 @@ mod tests {
         assert!(config.fixes.sdf_readback && config.fixes.debug_name_lookups && config.fixes.rhi_thread);
         assert!(config.fixes.memory_release && config.fixes.message_polling && config.fixes.cloth_cooking);
         assert!(config.fixes.file_reading && config.fixes.loading_wait);
+        assert!(config.fixes.loading_budget && config.general.drop_log);
         assert_eq!(config.preset.limits(), Some(Vec::new()));
         assert!(!config.upscaler.enabled && config.cvars.is_empty());
         assert!(config.bench.stats_every_seconds == 0.0 && config.bench.cvars().is_empty());

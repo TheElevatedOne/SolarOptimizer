@@ -51,6 +51,13 @@ slowest half second 39 to 71 fps.
   thirds of a processor core for nothing. Now it sleeps in the engine's own wait function. Both together on 4 cores:
   63 to 70 fps in the slowest half second in one run, 68 to 70 in another, 1 % lows 47 to 55 fps, and an area is
   there half a second earlier. On 16 threads 110 to 117 fps in the slowest half second.
+- Fix `LoadingBudget` (on by default), against the drop of a second while an area arrives at high frame rates: the
+  engine takes up to 5 ms of every frame for finishing its objects and up to 5 ms for placing them, however short the
+  frame is. Now each is a quarter of a usual frame, at least 1.5 ms and never more than the engine's own.
+  Slowest half second on 16 threads 105 to 116 fps, 1 % lows 81 to 90 fps, an area is there 0.1 s later; on 4 cores
+  no difference.
+- `[General] DropLog` (on by default): a line in the log for every drop, with the processor cores the game and other
+  programs were using meanwhile and how much of the game's files was unpacked.
 - `[Console] Commands`.
 - `[Bench] Compare`: switches one fix or console variable on and off in turns and logs both frame times. Names
   joined with `+` are switched together.

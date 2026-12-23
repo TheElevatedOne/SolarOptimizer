@@ -52,6 +52,12 @@ loads, **39 → 71 fps**.
   and over whether something had arrived. Now it sleeps until something does. Together with the file reading fix, in
   the slowest half second of loading on 4 cores: 63 → 70 fps in one run, 68 → 70 in another, 1 % lows 47 → 55 fps,
   and an area is there half a second earlier. On 16 threads 110 → 117 fps.
+- **Loading budget** (`LoadingBudget`, on). While an area arrives, the engine takes up to 5 ms of every frame for
+  finishing its objects and up to 5 ms for placing them in the world. At 144 fps a whole frame has 7 ms. Now each is
+  a quarter of a usual frame, and never more than the engine's own. In the slowest half second on 16 threads:
+  **105 → 116 fps**, and an area is there a tenth of a second later. On 4 cores no difference.
+- **Drop log** (`DropLog`, on). A line in the log each time the game slows down for a moment: when, how much, how
+  many processor cores the game and other programs were using, and whether an area was loading.
 - **Presets** (`[Preset]`, off). `Balanced` and `Performance` cut shadow work and ambient occlusion. They are
   limits, so they never give more than the game's own setting. Balanced: 9.6 → 8.9 ms, Performance another 5 %.
 - **`[Upscaler]`** (off). Lowers `r.ScreenPercentage` and turns on temporal anti-aliasing with
@@ -88,6 +94,7 @@ To remove the mod, delete `dxgi.dll`, `SolarOptimizer.toml` and `SolarOptimizer.
 | `General` | `Enabled` | `true` | Turns the whole mod off |
 | `General` | `Priority` | `"Console"` | `Console`, `Code` or `Ini`: how firmly values are set. Console beats everything the game sets itself |
 | `General` | `Report` | `true` | Writes the report to the log after 900 frames |
+| `General` | `DropLog` | `true` | The drop log |
 | `Fixes` | `StreamingTimeSlicing` | `true` | Sets `s.LevelStreamingComponentsRegistrationGranularity` to the engine's default 10 (the game has 0). No gain measured |
 | `Fixes` | `SDFReadback` | `true` | The cloud readback fix |
 | `Fixes` | `DebugNameLookups` | `true` | The debug name fix |
@@ -96,6 +103,7 @@ To remove the mod, delete `dxgi.dll`, `SolarOptimizer.toml` and `SolarOptimizer.
 | `Fixes` | `ClothCooking` | `true` | The cloth fix |
 | `Fixes` | `FileReading` | `true` | The file reading fix |
 | `Fixes` | `LoadingWait` | `true` | The loading wait fix |
+| `Fixes` | `LoadingBudget` | `true` | The loading budget |
 | `Fixes` | `RHIThread` | `true` | The RHI thread. If the picture breaks or the game hangs, turn this one off first |
 | `Preset` | `Name` | `"Original"` | `Original`, `Balanced` or `Performance` |
 | `Upscaler` | `Enabled` | `false` | Render at a lower resolution and upsample |

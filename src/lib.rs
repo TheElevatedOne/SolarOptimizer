@@ -7,6 +7,11 @@
 
 // The settings file has no Windows in it, so its tests run on the build machine (`make test`).
 mod config;
+// So does what they decide by.
+#[cfg(any(windows, test))]
+mod budget;
+#[cfg(any(windows, test))]
+mod drops;
 
 #[cfg(windows)]
 mod bench;
