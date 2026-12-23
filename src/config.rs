@@ -13,6 +13,7 @@ pub struct Config {
     pub upscaler: Upscaler,
     pub bench: Bench,
     pub profile: Profile,
+    pub preset: Preset,
     pub experimental: Experimental,
     pub console: Console,
     #[serde(rename = "CVars")]
@@ -76,6 +77,46 @@ pub struct Bench {
     /// Turns per entry of a list; 0 stays with the first entry.
     pub compare_turns: u32,
     pub compare_after_seconds: f64,
+}
+
+/// How a console variable's value is meant: kept exactly, or as a limit on one side.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Exact,
+    AtLeast,
+    AtMost,
+}
+
+#[derive(Deserialize)]
+#[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
+pub struct Preset {
+    /// "Original", "Balanced" or "Performance".
+    pub name: String,
+}
+
+impl Default for Preset {
+    fn default() -> Self {
+        Self { name: "Original".into() }
+    }
+}
+
+impl Preset {
+    /// The limits of the preset: variable, side, value. `None` for a name that isn't a preset.
+    pub fn limits(&self) -> Option<Vec<(&'static str, Kind, f32)>> {
+        use Kind::{AtLeast, AtMost};
+        match self.name.to_ascii_lowercase().as_str() {
+            "original" | "" => Some(Vec::new()),
+            "balanced" => Some(vec![("r.Shadow.RadiusThreshold", AtLeast, 0.03), ("r.Shadow.DistanceScale", AtMost, 0.8)]),
+            "performance" => Some(vec![
+                ("r.Shadow.RadiusThreshold", AtLeast, 0.05),
+                ("r.Shadow.DistanceScale", AtMost, 0.6),
+                ("r.Shadow.CSM.MaxCascades", AtMost, 2.0),
+                // -1 is "what the level asks for", so this one is not a limit.
+                ("r.AmbientOcclusionLevels", Kind::Exact, 0.0),
+            ]),
+            _ => None,
+        }
+    }
 }
 
 /// A string or a list of strings.
@@ -195,6 +236,7 @@ mod tests {
         let config: Config = toml::from_str(DEFAULT_CONFIG).expect("SolarOptimizer.toml parses");
         assert!(config.general.enabled && config.general.report && config.fixes.streaming_time_slicing);
         assert!(config.fixes.sdf_readback && config.fixes.debug_name_lookups);
+        assert_eq!(config.preset.limits(), Some(Vec::new()));
         assert!(!config.upscaler.enabled && config.cvars.is_empty());
         assert!(config.bench.stats_every_seconds == 0.0 && config.bench.cvars().is_empty());
         assert!(!config.profile.enabled && config.profile.samples_per_second == 500.0);

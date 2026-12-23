@@ -1,9 +1,13 @@
 //! Console variables the mod keeps at a value: the fixes and the user's [CVars]. Set from the frame
 //! hook, as soon as each one exists, and set again if the game changes it back.
+//!
+//! A preset's values are limits instead: the variable is only changed while the game's own value is on the
+//! wrong side, so a preset never gives more than the quality chosen in the game's menu.
 
 use std::time::Instant;
 
 use crate::{
+    config::Kind,
     log,
     ue::{CVar, wide},
 };
@@ -21,6 +25,7 @@ enum State {
 }
 
 struct Entry {
+    kind: Kind,
     name: String,
     value: String,
     wide_name: Vec<u16>,
@@ -42,11 +47,25 @@ fn same(a: f32, b: f32) -> bool {
     (a - b).abs() <= 1e-4 * a.abs().max(b.abs()).max(1.0)
 }
 
+impl Entry {
+    /// Whether the game's value is on the allowed side of a limit.
+    fn within(&self, now: f32) -> bool {
+        match (self.kind, self.number) {
+            (Kind::AtLeast, Some(limit)) => now >= limit || same(now, limit),
+            (Kind::AtMost, Some(limit)) => now <= limit || same(now, limit),
+            _ => false,
+        }
+    }
+}
+
 impl Pinned {
-    pub fn new(values: Vec<(String, String)>, priority: u32) -> Self {
+    pub fn new(values: Vec<(String, String)>, limits: Vec<(&str, Kind, f32)>, priority: u32) -> Self {
+        let values = values.into_iter().map(|(name, value)| (name, Kind::Exact, value));
+        let limits = limits.into_iter().map(|(name, kind, value)| (name.to_string(), kind, value.to_string()));
         let entries = values
-            .into_iter()
-            .map(|(name, value)| Entry {
+            .chain(limits)
+            .map(|(name, kind, value)| Entry {
+                kind,
                 wide_name: wide(&name),
                 wide_value: wide(&value),
                 number: value.trim().parse::<f32>().ok(),
@@ -79,6 +98,17 @@ impl Pinned {
                 continue;
             }
             let before = cvar.get_float();
+            if entry.kind != Kind::Exact {
+                entry.state = State::Applied;
+                if entry.within(before) {
+                    log!("{}: {before}, the preset's limit of {} changes nothing", entry.name, entry.value);
+                } else {
+                    // With the priority it already has, so that the game's menu can still change it.
+                    cvar.set(&entry.wide_value, cvar.set_by());
+                    log!("{} = {} (preset; was {before})", entry.name, entry.value);
+                }
+                continue;
+            }
             cvar.set(&entry.wide_value, self.priority);
             entry.state = State::Applied;
             match entry.number {
@@ -108,10 +138,10 @@ impl Pinned {
         for entry in self.entries.iter_mut().filter(|e| e.state == State::Applied) {
             let (Some(cvar), Some(n)) = (entry.cvar, entry.number) else { continue };
             let now = cvar.get_float();
-            if same(now, n) {
+            if same(now, n) || entry.within(now) {
                 continue;
             }
-            cvar.set(&entry.wide_value, self.priority);
+            cvar.set(&entry.wide_value, if entry.kind == Kind::Exact { self.priority } else { cvar.set_by() });
             entry.reapplied += 1;
             if entry.reapplied <= 3 {
                 log!("{}: the game changed it to {now}, set back to {}", entry.name, entry.value);

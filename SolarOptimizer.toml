@@ -21,6 +21,16 @@ SDFReadback = true
 # message. 7 % of the render thread. Skipped: the name is not used for anything else.
 DebugNameLookups = true
 
+[Preset]
+# Cuts that can be seen, for hardware the fixes alone don't get to 60 fps. They are limits: where the game's
+# own graphics setting already goes further, nothing changes.
+#   "Original"     the game's picture (default).
+#   "Balanced"     small objects stop casting shadows a little earlier (the engine's own default), shadows
+#                  end at 80 % of the distance. About 10 % less processor time per frame.
+#   "Performance"  shadows of small objects and far shadows go, at most two shadow cascades, no ambient
+#                  occlusion. About 20 % less processor time, 10 % less for the graphics card.
+Name = "Original"
+
 [Upscaler]
 # Renders the game at a lower resolution and lets the engine's own temporal upsampling (TAAU) bring it to the
 # screen's resolution. Works on DirectX 11, needs nothing else installed. The game's anti-aliasing must be on.

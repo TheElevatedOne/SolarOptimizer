@@ -14,6 +14,9 @@ The first fix in the game's own code, and the tools that found it.
   shader parameter table from text into an engine name (measure, hash, search the table of all names under a
   lock), only to have it for an error message. Those seven calls are skipped. 10.1 to 9.6 ms per frame (-5 %)
   standing, 4 cores; same picture.
+- `[Preset] Name`: "Balanced" and "Performance", visible cuts as limits on top of the game's own setting
+  (shadow casters by size, shadow distance, cascades, ambient occlusion). Measured standing, 4 cores:
+  Balanced 9.6 to 8.9 ms, Performance another 5 %.
 - `[Experimental] RHIThread` (off): gives the renderer's Direct3D calls their own thread, which the engine can
   do but this game never switched on. Two things made it useless and are fixed with it: the cloud answers are
   read without waiting for that thread, and last frame's occlusion results are fetched without stopping it.

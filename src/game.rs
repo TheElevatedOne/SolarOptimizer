@@ -139,7 +139,14 @@ fn run(dir: &Path) {
         values.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
         values.push((name.clone(), config::value_text(value)));
     }
-    let count = values.len();
+    let limits = config.preset.limits().unwrap_or_else(|| {
+        log!("[Preset] Name = \"{}\": no such preset (Original, Balanced, Performance); nothing applied", config.preset.name);
+        Vec::new()
+    });
+    if !limits.is_empty() {
+        log!("preset {}", config.preset.name);
+    }
+    let count = values.len() + limits.len();
 
     let singleton = match ue::find_singleton() {
         Ok(s) => s,
@@ -151,7 +158,7 @@ fn run(dir: &Path) {
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(State {
         frame: 0,
-        pinned: Pinned::new(values, priority),
+        pinned: Pinned::new(values, limits, priority),
         report: config.general.report,
         bench: Bench::new(&config.bench),
         directory: dir.to_path_buf(),

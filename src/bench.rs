@@ -29,6 +29,8 @@ enum Switch {
     CVar { name: String, value: Vec<u16>, original: Option<Vec<u16>>, cvar: Option<CVar> },
     /// A fix of this mod, by its config key.
     Fix(String),
+    /// A preset ("Preset=Performance"): its variables, with the game's own values once they are known.
+    Preset { name: String, values: Vec<(CVar, Vec<u16>, Vec<u16>)>, found: bool },
 }
 
 /// The start of every turn is left out: the change needs a moment to arrive at the renderer.
@@ -41,6 +43,9 @@ impl Compare {
             return None;
         }
         let what = match what.split_once('=') {
+            Some((key, name)) if key.trim().eq_ignore_ascii_case("Preset") => {
+                Switch::Preset { name: name.trim().into(), values: Vec::new(), found: false }
+            }
             Some((name, value)) => Switch::CVar { name: name.trim().into(), value: wide(value.trim()), original: None, cvar: None },
             None => Switch::Fix(what.into()),
         };
@@ -51,6 +56,7 @@ impl Compare {
         match &self.what {
             Switch::CVar { name, value, .. } => format!("{name}={}", String::from_utf16_lossy(&value[..value.len() - 1])),
             Switch::Fix(name) => name.clone(),
+            Switch::Preset { name, .. } => format!("preset {name}"),
         }
     }
 
@@ -63,6 +69,27 @@ impl Compare {
                 }
                 if let (Some(cvar), Some(original)) = (cvar, original) {
                     cvar.set(if on { value } else { original }, crate::ue::SET_BY_CONSOLE);
+                }
+            }
+            Switch::Preset { name, values, found } => {
+                if !*found {
+                    *found = true;
+                    let preset = crate::config::Preset { name: name.clone() };
+                    for (variable, kind, limit) in preset.limits().unwrap_or_default() {
+                        let Some(cvar) = CVar::find(&wide(variable)) else { continue };
+                        let now = cvar.get_float();
+                        let within = match kind {
+                            crate::config::Kind::AtLeast => now >= limit,
+                            crate::config::Kind::AtMost => now <= limit,
+                            crate::config::Kind::Exact => false,
+                        };
+                        if !within {
+                            values.push((cvar, wide(&limit.to_string()), wide(&now.to_string())));
+                        }
+                    }
+                }
+                for (cvar, limit, original) in values.iter() {
+                    cvar.set(if on { limit } else { original }, crate::ue::SET_BY_CONSOLE);
                 }
             }
             Switch::Fix(name) => {
@@ -167,7 +194,9 @@ impl Bench {
                     if compare.turns % 8 != 0 {
                         compare.report();
                     }
-                    compare.set(false);
+                    // Back to how the config has it: fixes are on, everything else is off.
+                    let fix = matches!(&compare.what, Switch::Fix(name) if !name.eq_ignore_ascii_case("RHIThread"));
+                    compare.set(fix);
                     self.compare = self.queue.pop().and_then(|what| Compare::new(&what, self.seconds));
                     if self.compare.is_none() {
                         log!("compare: done");
