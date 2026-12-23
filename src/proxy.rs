@@ -92,27 +92,45 @@ pub unsafe extern "system" fn proxy_XInputGetState(user: u32, state: *mut c_void
 
 fn fake_pad() -> Option<[u8; 16]> {
     use std::sync::{Mutex, OnceLock};
-    static PATH: OnceLock<Option<String>> = OnceLock::new();
-    static LAST: Mutex<(String, u32)> = Mutex::new((String::new(), 0));
-    let path = PATH.get_or_init(|| std::env::var("SOLAROPT_FAKE_PAD").ok()).as_ref()?;
-    let text = std::fs::read_to_string(path).unwrap_or_default();
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if last.0 != text {
-        last.0 = text.clone();
-        last.1 += 1;
-    }
+    // The state the game reads. A thread of its own reads the file, so that the game's polling costs the
+    // game thread nothing that would show up in a profile.
+    static STATE: Mutex<[u8; 16]> = Mutex::new([0; 16]);
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    let enabled = *ENABLED.get_or_init(|| {
+        let Ok(path) = std::env::var("SOLAROPT_FAKE_PAD") else { return false };
+        std::thread::spawn(move || {
+            let (mut last, mut packet) = (String::new(), 0u32);
+            loop {
+                // A read that fails (the file is being replaced) keeps the last state.
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    if text != last {
+                        packet += 1;
+                        *STATE.lock().unwrap_or_else(|e| e.into_inner()) = parse_pad(&text, packet);
+                        last = text;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+        });
+        true
+    });
+    enabled.then(|| *STATE.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// `XINPUT_STATE` from "buttons lx ly rx ry lt rt".
+fn parse_pad(text: &str, packet: u32) -> [u8; 16] {
     let f: Vec<&str> = text.split_whitespace().collect();
     let n = |i: usize| f.get(i).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
     let buttons = f.first().and_then(|v| u16::from_str_radix(v.trim_start_matches("0x"), 16).ok()).unwrap_or(0);
     let mut out = [0u8; 16];
-    out[0..4].copy_from_slice(&last.1.to_le_bytes());
+    out[0..4].copy_from_slice(&packet.to_le_bytes());
     out[4..6].copy_from_slice(&buttons.to_le_bytes());
     out[6] = n(5).clamp(0, 255) as u8;
     out[7] = n(6).clamp(0, 255) as u8;
     for (k, i) in (1..=4).enumerate() {
         out[8 + k * 2..10 + k * 2].copy_from_slice(&(n(i).clamp(-32768, 32767) as i16).to_le_bytes());
     }
-    Some(out)
+    out
 }
 forward!(proxy_XInputSetState, Ok(b"XInputSetState\0"), (user: u32, vibration: *mut c_void) -> u32, ERROR_DEVICE_NOT_CONNECTED);
 forward!(real_XInputGetCapabilities, Ok(b"XInputGetCapabilities\0"), (user: u32, flags: u32, caps: *mut c_void) -> u32, ERROR_DEVICE_NOT_CONNECTED);

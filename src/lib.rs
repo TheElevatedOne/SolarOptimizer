@@ -9,12 +9,22 @@
 mod config;
 
 #[cfg(windows)]
+mod bench;
+#[cfg(windows)]
 mod cvars;
+#[cfg(windows)]
+mod dump;
 #[cfg(windows)]
 mod game;
 #[cfg(windows)]
 mod log;
 #[cfg(windows)]
+mod profile;
+#[cfg(windows)]
 mod proxy;
 #[cfg(windows)]
+mod ticks;
+#[cfg(windows)]
 mod ue;
+#[cfg(windows)]
+mod uobject;

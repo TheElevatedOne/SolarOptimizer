@@ -84,6 +84,76 @@ fn text_section() -> Option<Text> {
     }
 }
 
+/// The exe's base address.
+pub fn image_base() -> usize {
+    // SAFETY: the exe's own module handle.
+    unsafe { GetModuleHandleW(None).map(|m| m.0 as usize).unwrap_or(0) }
+}
+
+/// Start and size of a section of the exe, by its name in the section table (`b".data"`).
+pub fn section(name: &[u8]) -> Option<(usize, usize)> {
+    // SAFETY: reads the headers of the exe, which stays loaded.
+    unsafe {
+        let base = image_base() as *const u8;
+        if base.is_null() {
+            return None;
+        }
+        let read_u16 = |o: usize| base.add(o).cast::<u16>().read_unaligned() as usize;
+        let read_u32 = |o: usize| base.add(o).cast::<u32>().read_unaligned() as usize;
+        let nt = read_u32(0x3C);
+        let first = nt + 0x18 + read_u16(nt + 0x14);
+        (0..read_u16(nt + 6)).map(|i| first + i * 40).find_map(|header| {
+            let found = std::slice::from_raw_parts(base.add(header), 8);
+            let matches = found.starts_with(name) && found.get(name.len()).is_none_or(|b| *b == 0);
+            matches.then(|| (base as usize + read_u32(header + 12), read_u32(header + 8)))
+        })
+    }
+}
+
+/// The start of the function `address` is in, from the exe's table of functions (its exception directory).
+pub fn function_start(address: usize) -> Option<usize> {
+    // SAFETY: reads the headers and the exception directory of the exe, which stays loaded.
+    unsafe {
+        let base = image_base();
+        let read_u32 = |o: usize| ((base + o) as *const u32).read_unaligned() as usize;
+        let directory = read_u32(0x3C) + 0x18 + 0x70 + 3 * 8;
+        let (table, count) = (base + read_u32(directory), read_u32(directory + 4) / 12);
+        let entries = std::slice::from_raw_parts(table as *const [u32; 3], count);
+        let rva = u32::try_from(address.checked_sub(base)?).ok()?;
+        let entry = entries.get(entries.partition_point(|e| e[0] <= rva).checked_sub(1)?)?;
+        (rva < entry[1]).then_some(base + entry[0] as usize)
+    }
+}
+
+/// A section's bytes.
+pub fn section_bytes(name: &[u8]) -> Option<(usize, &'static [u8])> {
+    let (start, size) = section(name)?;
+    // SAFETY: a mapped section of the exe.
+    Some((start, unsafe { std::slice::from_raw_parts(start as *const u8, size) }))
+}
+
+/// Where a UTF-16 string constant of the exe is, with its terminator.
+pub fn find_wide_string(text: &str) -> Option<usize> {
+    let needle: Vec<u8> = text.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect();
+    let (start, bytes) = section_bytes(b".rdata")?;
+    bytes.windows(needle.len()).step_by(2).position(|w| w == needle.as_slice()).map(|i| start + i * 2)
+}
+
+/// Every `lea reg, [rip + x]` in the code that produces `target`: the places that use a constant.
+pub fn lea_references(target: usize) -> Vec<usize> {
+    let Some((start, bytes)) = section_bytes(b".text") else { return Vec::new() };
+    let mut found = Vec::new();
+    for i in 0..bytes.len().saturating_sub(7) {
+        if (bytes[i] == 0x48 || bytes[i] == 0x4C) && bytes[i + 1] == 0x8D && bytes[i + 2] & 0xC7 == 0x05 {
+            let disp = i32::from_le_bytes(bytes[i + 3..i + 7].try_into().unwrap());
+            if (start + i + 7).wrapping_add_signed(disp as isize) == target {
+                found.push(start + i);
+            }
+        }
+    }
+    found
+}
+
 fn rel32(text: &Text, at: usize) -> usize {
     let disp = i32::from_le_bytes(text.bytes[at..at + 4].try_into().unwrap());
     (text.start as isize + at as isize + 4 + disp as isize) as usize
@@ -176,7 +246,7 @@ unsafe extern "system" fn sinks_hook(this: *mut c_void) {
     unsafe { std::mem::transmute::<usize, SinksFn>(ORIGINAL_SINKS.load(Ordering::Acquire))(this) }
 }
 
-fn write_pointer(slot: *mut usize, value: usize) -> Option<usize> {
+pub fn write_pointer(slot: *mut usize, value: usize) -> Option<usize> {
     // SAFETY: the slot is a pointer-sized, aligned entry of a vtable in the exe's read-only data.
     unsafe {
         let mut old = PAGE_PROTECTION_FLAGS(0);

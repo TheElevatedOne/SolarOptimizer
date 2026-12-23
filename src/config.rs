@@ -11,6 +11,8 @@ pub struct Config {
     pub general: General,
     pub fixes: Fixes,
     pub upscaler: Upscaler,
+    pub bench: Bench,
+    pub profile: Profile,
     #[serde(rename = "CVars")]
     pub cvars: BTreeMap<String, toml::Value>,
 }
@@ -53,6 +55,42 @@ pub struct Upscaler {
 impl Default for Upscaler {
     fn default() -> Self {
         Self { enabled: false, screen_percentage: 77.0, sharpen: 0.5 }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
+pub struct Bench {
+    /// 0 is off.
+    pub stats_every_seconds: f64,
+    pub uncap: bool,
+}
+
+impl Bench {
+    /// What `Uncap` sets: no frame limit and no vsync, so the numbers show what the machine can do.
+    pub fn cvars(&self) -> Vec<(String, String)> {
+        if !self.uncap {
+            return Vec::new();
+        }
+        vec![("t.MaxFPS".into(), "0".into()), ("r.VSync".into(), "0".into())]
+    }
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(default, rename_all = "PascalCase", deny_unknown_fields)]
+pub struct Profile {
+    pub enabled: bool,
+    pub start_after_seconds: f64,
+    pub seconds: f64,
+    pub samples_per_second: f64,
+    pub threads: usize,
+    pub ticks: bool,
+    pub dump: bool,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self { enabled: false, start_after_seconds: 100.0, seconds: 60.0, samples_per_second: 500.0, threads: 10, ticks: true, dump: false }
     }
 }
 
@@ -111,6 +149,8 @@ mod tests {
         let config: Config = toml::from_str(DEFAULT_CONFIG).expect("SolarOptimizer.toml parses");
         assert!(config.general.enabled && config.general.report && config.fixes.streaming_time_slicing);
         assert!(!config.upscaler.enabled && config.cvars.is_empty());
+        assert!(config.bench.stats_every_seconds == 0.0 && config.bench.cvars().is_empty());
+        assert!(!config.profile.enabled && config.profile.samples_per_second == 500.0);
         assert!(config.upscaler.cvars().is_empty());
     }
 

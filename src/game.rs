@@ -2,7 +2,7 @@
 use std::{
     ffi::c_void,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, atomic::Ordering},
 };
 
 use windows::Win32::{
@@ -11,9 +11,10 @@ use windows::Win32::{
 };
 
 use crate::{
+    bench::Bench,
     config::{self, Config},
     cvars::Pinned,
-    log, ue,
+    dump, log, profile, ue,
 };
 
 const DLL_PROCESS_ATTACH: u32 = 1;
@@ -43,6 +44,7 @@ const REPORTED: &[&str] = &[
 pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
     if reason == DLL_PROCESS_ATTACH {
         // The loader lock is held here: only start a thread.
+        profile::watch_thread_names();
         let dir = module_dir(module);
         std::thread::spawn(move || run(&dir));
     }
@@ -53,6 +55,8 @@ struct State {
     frame: u64,
     pinned: Pinned,
     report: bool,
+    bench: Bench,
+    directory: PathBuf,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -106,6 +110,7 @@ fn run(dir: &Path) {
         log!("upscaler: the engine's temporal upsampling from {}% of the screen", upscaler[1].1);
     }
     values.extend(upscaler);
+    values.extend(config.bench.cvars());
     // The user's own values come last, so they win over a fix or the upscaler for the same variable.
     for (name, value) in &config.cvars {
         values.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
@@ -121,10 +126,23 @@ fn run(dir: &Path) {
         }
     };
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) =
-        Some(State { frame: 0, pinned: Pinned::new(values, priority), report: config.general.report });
+        Some(State {
+        frame: 0,
+        pinned: Pinned::new(values, priority),
+        report: config.general.report,
+        bench: Bench::new(config.bench.stats_every_seconds),
+        directory: dir.to_path_buf(),
+    });
     match ue::hook(singleton, on_frame) {
         Ok(()) => log!("hooked the frame update; {count} console variables to keep"),
-        Err(e) => log!("error: {e}. The mod does nothing."),
+        Err(e) => {
+            log!("error: {e}. The mod does nothing.");
+            return;
+        }
+    }
+    if config.profile.enabled {
+        let (settings, dir) = (config.profile.clone(), dir.to_path_buf());
+        std::thread::spawn(move || profile::run(settings, &dir));
     }
 }
 
@@ -136,6 +154,18 @@ fn on_frame() {
         Err(std::sync::TryLockError::WouldBlock) => return,
     };
     let Some(state) = guard.as_mut() else { return };
+    if state.bench.frame().is_none() && state.frame > 0 {
+        return;
+    }
+    if state.frame == 0 {
+        // SAFETY: no arguments, no failure.
+        profile::GAME_THREAD.store(unsafe { windows::Win32::System::Threading::GetCurrentThreadId() }, Ordering::Relaxed);
+    }
+    profile::FRAMES.fetch_add(1, Ordering::Relaxed);
+    if dump::REQUESTED.swap(false, Ordering::AcqRel) {
+        // SAFETY: this is the game thread.
+        unsafe { dump::write(&state.directory) };
+    }
     state.frame += 1;
     state.pinned.tick(state.frame);
     if state.report && state.frame == REPORT_AT_FRAME {

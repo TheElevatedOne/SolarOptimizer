@@ -23,6 +23,28 @@ ScreenPercentage = 77
 # The engine's sharpening after upsampling, 0 (off) to 2.
 Sharpen = 0.5
 
+[Bench]
+# For measuring. Writes frame-time statistics to the log every so many seconds; 0 turns it off.
+StatsEverySeconds = 0
+# Removes the frame limit and vsync for as long as the game runs.
+Uncap = false
+
+[Profile]
+# For finding out where the time goes: samples the call stacks of the busiest threads and writes
+# SolarOptimizer.profile.txt next to this file (read it with tools/profile.py). Costs a few percent while it runs.
+Enabled = false
+# When to start, in seconds after the game started, and for how long.
+StartAfterSeconds = 100
+Seconds = 60
+SamplesPerSecond = 500
+# How many threads, the busiest first. The game thread is always one of them.
+Threads = 10
+# Also times every actor's and component's tick, by class, into SolarOptimizer.ticks.txt.
+Ticks = true
+# Also writes the engine's classes and functions with their code addresses to SolarOptimizer.objects.txt,
+# which tools/mknames.py turns into names for the profile.
+Dump = false
+
 # Any console variable, kept at your value for as long as the game runs:
 #   "r.VolumetricFog" = 0
 #   "r.DistanceFieldAO" = 0

@@ -71,7 +71,7 @@ make dist       # dist/SolarOptimizer-<version>.zip
 ```
 
 `tools/` holds the scripts used to read the game: `pak.py` (lists and extracts the encrypted pak; the key is
-not included, give your own in `SOLAR_PAK_KEY`), `dis.py` and `xref.py` (disassembly helpers).
+not included, give your own in `SOLAR_PAK_KEY`), `disasm.py` and `xref.py` (disassembly helpers).
 
 ## How it works
 

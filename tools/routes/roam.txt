@@ -1,0 +1,20 @@
+# From the title screen into File 1, then a roam loop (see tools/route.py for the format).
+# The waits are what the game needs here: about 40 s to the title, 30-40 s to load the save.
+45   -                      # start-up, title screen
+0.2  A
+4    -                      # save menu, File 1 selected
+0.2  A
+3    -                      # "Load File 1?", Cancel selected
+0.2  LEFT
+1    -
+0.2  A
+40   -                      # loading
+loop
+6    -  0 1  0    0 1 0     # skate forward
+1.5  -  0 1  0.7  0 1 0     # turn right
+0.3  A  0 1  0    0 1 0     # jump
+5    -  0 1  0    0 1 0
+1.5  -  0 1 -0.7  0 1 0     # turn left
+0.3  A  0 1  0    0 1 0
+4    -  0 1  0    0 1 0
+2    -  0 0  1    0 0 0     # stand, look around

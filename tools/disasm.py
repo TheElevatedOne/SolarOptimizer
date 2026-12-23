@@ -1,4 +1,4 @@
-"""dis.py exe va [count]  - disassemble from va (count insns), annotate rip targets with wide strings"""
+"""disasm.py exe va [count]  - disassemble from va (count insns), annotate rip targets with wide strings"""
 import sys
 from capstone import *
 d=open(sys.argv[1],'rb').read(); va=int(sys.argv[2],16); n=int(sys.argv[3]) if len(sys.argv)>3 else 60
