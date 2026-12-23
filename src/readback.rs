@@ -9,9 +9,18 @@
 //! take turns, and a frame costs the sum of their times.
 //!
 //! The fix does what the game meant to do. After a query buffer has been written, its copy into a staging
-//! buffer is issued a frame later, when the next query buffer is touched; when the game reads the buffer two
-//! frames after that, the copy is long done and mapping it doesn't wait. The bytes are the same ones the
-//! engine would have returned: the game writes a buffer once, reads it once and then destroys it.
+//! buffer is issued a frame later, when the next query buffer is written. A frame after that the copy is
+//! done, and the answers are taken out of it into memory without waiting (if the card isn't done, nothing
+//! is taken). When the game reads the buffer in the third frame it gets that memory. The bytes are the same
+//! ones the engine would have returned: the game writes a buffer once, reads it once and then destroys it.
+//!
+//! Two layers are hooked. `RHILockStructuredBuffer` is the Direct3D code; the engine only calls it when
+//! everything queued for Direct3D has been run, so this is where the copies are issued and taken. The
+//! engine's wrapper around it, `LockStructuredBuffer_RenderThread`, is what forces that queue to be run
+//! first: with a separate RHI thread it makes the render thread wait for that thread. A read that is
+//! answered from memory returns from the wrapper's hook and waits for nothing. If the memory isn't ready,
+//! the read goes the engine's way and gets the copy mapped; it then waits for the card at most for work
+//! issued two frames ago.
 //!
 //! Found without fixed addresses: the lock function is the only code that uses its own assertion text, its
 //! vtable slot is the one that points at it, and the unlock slot is checked against the engine's wrapper that
@@ -20,7 +29,7 @@
 use std::{
     ffi::c_void,
     sync::{
-        Mutex,
+        Mutex, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
@@ -43,6 +52,9 @@ const MAX_ENTRIES: usize = 8;
 const USAGE_STAGING: u32 = 3;
 const CPU_ACCESS_READ: u32 = 0x20000;
 const MAP_READ: u32 = 1;
+const MAP_DO_NOT_WAIT: u32 = 0x10_0000;
+/// How often a copy that the card hasn't finished is asked for again.
+const MAX_TRIES: u8 = 6;
 
 type Lock = unsafe extern "system" fn(*mut c_void, *mut c_void, usize, u32, u32, u32) -> *mut u8;
 type Unlock = unsafe extern "system" fn(*mut c_void, *mut c_void, usize);
@@ -56,6 +68,8 @@ pub fn set_enabled(enabled: bool) {
 
 static ORIGINAL_LOCK: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_UNLOCK: AtomicUsize = AtomicUsize::new(0);
+static ORIGINAL_LOCK_WRAPPER: AtomicUsize = AtomicUsize::new(0);
+static ORIGINAL_UNLOCK_WRAPPER: AtomicUsize = AtomicUsize::new(0);
 
 #[repr(C)]
 #[derive(Default)]
@@ -107,6 +121,13 @@ struct Entry {
     size: u32,
     stage: Stage,
     mapped: bool,
+    /// The round of questions in which the copy was issued.
+    copied_round: u64,
+    tries: u8,
+    /// The answers, taken out of the staging buffer.
+    snapshot: Option<Vec<u8>>,
+    /// The game is reading `snapshot` right now.
+    serving: bool,
 }
 
 #[derive(Default)]
@@ -116,11 +137,17 @@ struct State {
     pool: Vec<(u32, usize)>,
     /// The sizes of the buffers the game has read back: what a query buffer looks like.
     read_sizes: Vec<u32>,
+    /// Memory of answers that have been read, for the next ones.
+    spare: Vec<Vec<u8>>,
+    /// Counts the rounds of questions.
+    round: u64,
     context: usize,
+    direct: u64,
     fast: u64,
     waited: u64,
     verify: bool,
     mismatches: u64,
+    snapshot_mismatches: u64,
 }
 
 // The pointers are COM objects of the renderer, used only from the thread that renders.
@@ -193,7 +220,52 @@ impl State {
             unsafe { method::<unsafe extern "system" fn(usize, usize, usize)>(context, 47)(context, staging, resource) };
             self.entries[i].staging = staging;
             self.entries[i].stage = Stage::Copied;
+            self.entries[i].copied_round = self.round;
         }
+    }
+
+    /// Takes the answers out of the copies the card has finished. Only copies from an earlier round are
+    /// asked for: the card has had a frame for those.
+    ///
+    /// # Safety
+    /// As `copy_written`.
+    unsafe fn take_snapshots(&mut self) {
+        for i in 0..self.entries.len() {
+            let entry = &self.entries[i];
+            if entry.copied_round < self.round && entry.tries < MAX_TRIES {
+                // SAFETY: as this function.
+                unsafe { self.take_snapshot(i, MAP_DO_NOT_WAIT) };
+            }
+        }
+    }
+
+    /// Takes the answers out of one entry's copy, if it has one. Without `MAP_DO_NOT_WAIT` in `flags` this
+    /// waits for the card to finish the copy.
+    ///
+    /// # Safety
+    /// Nothing else may use the Direct3D context at the same time, unless the context locks itself.
+    unsafe fn take_snapshot(&mut self, i: usize, flags: u32) {
+        let entry = &self.entries[i];
+        if entry.stage != Stage::Copied || entry.snapshot.is_some() || entry.mapped || self.context == 0 {
+            return;
+        }
+        let (context, staging, size) = (self.context, entry.staging, entry.size as usize);
+        let mut mapped = Mapped { data: std::ptr::null_mut(), row_pitch: 0, depth_pitch: 0 };
+        type Map = unsafe extern "system" fn(usize, usize, u32, u32, u32, *mut Mapped) -> i32;
+        // SAFETY: this mod's staging buffer.
+        let result = unsafe { method::<Map>(context, 14)(context, staging, 0, MAP_READ, flags, &mut mapped) };
+        if result < 0 || mapped.data.is_null() {
+            self.entries[i].tries += 1;
+            return;
+        }
+        let mut memory = self.spare.pop().unwrap_or_default();
+        memory.clear();
+        // SAFETY: the mapped staging buffer is `size` bytes.
+        unsafe {
+            memory.extend_from_slice(std::slice::from_raw_parts(mapped.data, size));
+            method::<unsafe extern "system" fn(usize, usize, u32)>(context, 15)(context, staging, 0);
+        }
+        self.entries[i].snapshot = Some(memory);
     }
 
     /// Stops tracking a buffer: its staging buffer goes back to the pool.
@@ -201,6 +273,9 @@ impl State {
         let entry = self.entries.swap_remove(index);
         if entry.staging != 0 {
             self.pool.push((entry.size, entry.staging));
+        }
+        if let Some(memory) = entry.snapshot {
+            self.spare.push(memory);
         }
         // SAFETY: the reference taken in `lock`.
         unsafe { release(entry.resource) };
@@ -229,13 +304,20 @@ unsafe extern "system" fn lock(this: *mut c_void, list: *mut c_void, buffer: usi
         drop(guard);
         return call();
     }
+    // SAFETY: render thread, commands flushed by the engine's wrapper.
+    unsafe { state.take_snapshots() };
     if mode == WRITE_ONLY {
         // SAFETY: a live Direct3D buffer.
         let desc = unsafe { describe(resource) };
         if desc.structure_byte_stride == QUERY_STRIDE && state.read_sizes.contains(&desc.byte_width) {
-            // New questions. Whatever was written before this is at least a frame old: copy it now.
+            // New questions. Whatever was written before this is at least a frame old: copy it now, and
+            // take what was copied a frame ago.
+            state.round += 1;
             // SAFETY: render thread, commands flushed by the engine's wrapper.
-            unsafe { state.copy_written(buffer) };
+            unsafe {
+                state.copy_written(buffer);
+                state.take_snapshots();
+            }
             if let Some(i) = found {
                 state.forget(i);
             }
@@ -244,7 +326,18 @@ unsafe extern "system" fn lock(this: *mut c_void, list: *mut c_void, buffer: usi
             }
             // SAFETY: AddRef on a live COM object.
             unsafe { method::<unsafe extern "system" fn(usize) -> u32>(resource, 1)(resource) };
-            state.entries.push(Entry { buffer, resource, staging: 0, size: desc.byte_width, stage: Stage::Written, mapped: false });
+            state.entries.push(Entry {
+                buffer,
+                resource,
+                staging: 0,
+                size: desc.byte_width,
+                stage: Stage::Written,
+                mapped: false,
+                copied_round: 0,
+                tries: 0,
+                snapshot: None,
+                serving: false,
+            });
         }
         drop(guard);
         return call();
@@ -324,6 +417,78 @@ unsafe extern "system" fn unlock(this: *mut c_void, list: *mut c_void, buffer: u
     unsafe { std::mem::transmute::<usize, Unlock>(ORIGINAL_UNLOCK.load(Ordering::Acquire))(this, list, buffer) }
 }
 
+/// The engine's `LockStructuredBuffer_RenderThread`. Answers that are in memory are returned from here, before
+/// the engine makes the render thread wait for everything queued.
+unsafe extern "system" fn lock_wrapper(this: *mut c_void, list: *mut c_void, buffer: usize, offset: u32, size: u32, mode: u32) -> *mut u8 {
+    // SAFETY: the original function of this slot.
+    let original: Lock = unsafe { std::mem::transmute(ORIGINAL_LOCK_WRAPPER.load(Ordering::Acquire)) };
+    let call = || unsafe { original(this, list, buffer, offset, size, mode) };
+    if buffer == 0 || mode != READ_ONLY || !ENABLED.load(Ordering::Acquire) {
+        return call();
+    }
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(state) = guard.as_mut() else { return call() };
+    // SAFETY: a structured buffer of this renderer keeps its Direct3D buffer at +0x40.
+    let resource = unsafe { *((buffer + BUFFER_RESOURCE) as *const usize) };
+    let Some(i) = state.entries.iter().position(|e| e.buffer == buffer && e.resource == resource && e.size == size) else {
+        drop(guard);
+        return call();
+    };
+    if offset < size && state.entries[i].snapshot.is_none() && !state.verify && crate::rhithread::direct() {
+        // With an RHI thread, going the engine's way means waiting for that thread. Direct3D is locked
+        // against it, and the staging buffer is this mod's own: take the answers here.
+        // SAFETY: the context takes its lock for every call; the copy was issued two frames ago.
+        unsafe { state.take_snapshot(i, 0) };
+    }
+    if offset >= size || state.entries[i].snapshot.is_none() {
+        drop(guard);
+        return call();
+    }
+    if !state.verify {
+        state.direct += 1;
+        if state.direct == 1 {
+            log!("SDF readback: answers are read from memory, nothing waits");
+        }
+        let entry = &mut state.entries[i];
+        entry.serving = true;
+        // SAFETY: inside the snapshot, which lives until the unlock.
+        return unsafe { entry.snapshot.as_mut().unwrap().as_mut_ptr().add(offset as usize) };
+    }
+    // Test mode: the engine reads as well, and both are compared.
+    let memory = state.entries[i].snapshot.take().unwrap();
+    drop(guard);
+    let theirs = call();
+    // SAFETY: the engine's lock returned `size - offset` readable bytes.
+    let same = unsafe { std::slice::from_raw_parts(theirs, (size - offset) as usize) } == &memory[offset as usize..];
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(state) = guard.as_mut() {
+        state.direct += 1;
+        if !same {
+            state.snapshot_mismatches += 1;
+        }
+        if state.direct % 600 == 0 || (!same && state.snapshot_mismatches <= 5) {
+            log!("SDF readback check: {} reads from memory compared, {} differ", state.direct, state.snapshot_mismatches);
+        }
+        state.spare.push(memory);
+    }
+    theirs
+}
+
+unsafe extern "system" fn unlock_wrapper(this: *mut c_void, list: *mut c_void, buffer: usize) {
+    {
+        let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(state) = guard.as_mut() {
+            if let Some(i) = state.entries.iter().position(|e| e.buffer == buffer && e.serving) {
+                // The game destroys the buffer after reading it.
+                state.forget(i);
+                return;
+            }
+        }
+    }
+    // SAFETY: the original function of this slot.
+    unsafe { std::mem::transmute::<usize, Unlock>(ORIGINAL_UNLOCK_WRAPPER.load(Ordering::Acquire))(this, list, buffer) }
+}
+
 /// The displacements of the `call [reg + x]` instructions in the first kilobyte of a function.
 fn virtual_calls(function: usize) -> Vec<usize> {
     // SAFETY: a function of the exe; a kilobyte past any function start is still inside the code section.
@@ -348,7 +513,21 @@ fn functions_using(text: &str) -> Result<Vec<usize>, String> {
 
 /// Replaces the renderer's two functions in its vtable. `verify` is the test mode that compares every read
 /// with the engine's own.
-pub fn install(verify: bool) -> Result<(), String> {
+/// The Direct3D 11 renderer's table of functions, as far as this mod knows it.
+pub struct RhiVtable {
+    pub base: usize,
+    lock_slot: usize,
+    lock_function: usize,
+    lock_offset: usize,
+}
+
+/// Finds the renderer's vtable through its lock function; the result is kept.
+pub fn rhi_vtable() -> Result<&'static RhiVtable, String> {
+    static VTABLE: OnceLock<Result<RhiVtable, String>> = OnceLock::new();
+    VTABLE.get_or_init(find_vtable).as_ref().map_err(String::clone)
+}
+
+fn find_vtable() -> Result<RhiVtable, String> {
     let lock_function = match functions_using(LOCK_ASSERT)?.as_slice() {
         [function] => *function,
         other => return Err(format!("{} functions use the lock's assertion text, expected one", other.len())),
@@ -376,6 +555,12 @@ pub fn install(verify: bool) -> Result<(), String> {
         .into_iter()
         .find(|offset| unlock_calls.contains(&(offset + UNLOCK_AFTER_LOCK * 8)))
         .ok_or("the engine's lock and unlock wrappers don't call the expected vtable slots")?;
+    Ok(RhiVtable { base: lock_slot - lock_offset, lock_slot: *lock_slot, lock_function, lock_offset })
+}
+
+/// Replaces the renderer's lock and unlock functions. `verify` is the test mode.
+pub fn install(verify: bool) -> Result<(), String> {
+    let &RhiVtable { base, lock_slot, lock_function, lock_offset } = rhi_vtable()?;
     let unlock_slot = lock_slot + UNLOCK_AFTER_LOCK * 8;
     // SAFETY: a slot of the same vtable.
     let unlock_function = unsafe { *(unlock_slot as *const usize) };
@@ -386,16 +571,47 @@ pub fn install(verify: bool) -> Result<(), String> {
     ORIGINAL_LOCK.store(lock_function, Ordering::Release);
     ORIGINAL_UNLOCK.store(unlock_function, Ordering::Release);
     ue::write_pointer(unlock_slot as *mut usize, unlock as *const () as usize).ok_or("couldn't write the vtable")?;
-    ue::write_pointer(*lock_slot as *mut usize, lock as *const () as usize).ok_or("couldn't write the vtable")?;
+    ue::write_pointer(lock_slot as *mut usize, lock as *const () as usize).ok_or("couldn't write the vtable")?;
     log!(
         "SDF readback: hooked (lock exe+{:#x}, vtable slot +{lock_offset:#x}){}",
         lock_function - ue::image_base(),
         if verify { ", test mode: every read is compared with the engine's" } else { "" }
     );
+    if let Err(e) = install_wrappers(base, lock_offset) {
+        log!("SDF readback: reads still make the render thread run its queue first: {e}");
+    }
     Ok(())
 }
 
-/// For the log: how many reads didn't wait and how many did.
-pub fn counts() -> Option<(u64, u64)> {
-    STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| (s.fast, s.waited))
+/// Hooks the engine's wrappers of the two functions, which are earlier slots of the same vtable.
+fn install_wrappers(vtable: usize, lock_offset: usize) -> Result<(), String> {
+    let slot_of = |text: &str| -> Result<usize, String> {
+        let functions = functions_using(text)?;
+        // SAFETY: the vtable up to the lock slot.
+        let slots: Vec<usize> =
+            (0..lock_offset / 8).map(|i| vtable + i * 8).filter(|&slot| functions.contains(&unsafe { *(slot as *const usize) })).collect();
+        match slots.as_slice() {
+            [slot] => Ok(*slot),
+            other => Err(format!("{} vtable slots hold a function that uses \"{text}\", expected one", other.len())),
+        }
+    };
+    let lock_slot = slot_of(LOCK_WRAPPER)?;
+    let unlock_slot = lock_slot + 8;
+    // SAFETY: slots of the vtable.
+    let (lock_function, unlock_function) = unsafe { (*(lock_slot as *const usize), *(unlock_slot as *const usize)) };
+    // The unlock wrapper is the next slot and calls the unlock function.
+    if !virtual_calls(unlock_function).contains(&(lock_offset + UNLOCK_AFTER_LOCK * 8)) {
+        return Err("the slot after the lock wrapper doesn't call the unlock function".into());
+    }
+    ORIGINAL_LOCK_WRAPPER.store(lock_function, Ordering::Release);
+    ORIGINAL_UNLOCK_WRAPPER.store(unlock_function, Ordering::Release);
+    ue::write_pointer(unlock_slot as *mut usize, unlock_wrapper as *const () as usize).ok_or("couldn't write the vtable")?;
+    ue::write_pointer(lock_slot as *mut usize, lock_wrapper as *const () as usize).ok_or("couldn't write the vtable")?;
+    log!("SDF readback: wrapper hooked (vtable slot +{:#x})", lock_slot - vtable);
+    Ok(())
+}
+
+/// For the log: how many reads came from memory, from a finished copy, and the engine's way.
+pub fn counts() -> Option<(u64, u64, u64)> {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| (s.direct, s.fast, s.waited))
 }

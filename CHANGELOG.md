@@ -10,7 +10,12 @@ The first fix in the game's own code, and the tools that found it.
   every 4 seconds in one run, 1600x900: 22.6 to 16.3 ms per frame while skating (4 cores), 14.0 to 10.6 ms
   standing (4 cores), 11.9 to 9.3 ms standing (16 threads). Checked against the engine's own read: 8400 reads,
   none differed.
-- `[Experimental] RHIThread` (off, not tested yet) and `[Console] Commands`.
+- `[Experimental] RHIThread` (off): gives the renderer's Direct3D calls their own thread, which the engine can
+  do but this game never switched on. Two things made it useless and are fixed with it: the cloud answers are
+  read without waiting for that thread, and last frame's occlusion results are fetched without stopping it.
+  Standing still, switched every 4 seconds: 11.8 to 8.8 ms per frame on 16 threads, 6 % on 4 cores (which
+  are full by then). Not yet tested for long.
+- `[Console] Commands`.
 - `[Bench] Compare`: switches one fix or console variable on and off in turns and logs both frame times.
 
 - `[Profile]`: a sampling profiler inside the mod. Call stacks of the busiest threads go to

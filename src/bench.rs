@@ -68,10 +68,19 @@ impl Compare {
             Switch::Fix(name) => {
                 if name.eq_ignore_ascii_case("SDFReadback") {
                     crate::readback::set_enabled(on);
+                } else if name.eq_ignore_ascii_case("RHIThread") {
+                    crate::rhithread::request(on);
                 }
             }
         }
         self.on = on;
+    }
+
+    fn report(&self) {
+        if self.frames[0] > 0 && self.frames[1] > 0 {
+            let (off, on) = (self.sums[0] / self.frames[0] as f64, self.sums[1] / self.frames[1] as f64);
+            log!("compare {}: off {off:.2} ms, on {on:.2} ms ({:+.1}%), {} turns", self.name(), (on / off - 1.0) * 100.0, self.turns);
+        }
     }
 
     fn frame(&mut self, now: Instant, ms: f64) {
@@ -92,14 +101,8 @@ impl Compare {
             self.set(!self.on);
             self.since = now;
             self.turns += 1;
-            if self.turns % 8 == 0 && self.frames[0] > 0 && self.frames[1] > 0 {
-                let (off, on) = (self.sums[0] / self.frames[0] as f64, self.sums[1] / self.frames[1] as f64);
-                log!(
-                    "compare {}: off {off:.2} ms, on {on:.2} ms ({:+.1}%), {} turns",
-                    self.name(),
-                    (on / off - 1.0) * 100.0,
-                    self.turns
-                );
+            if self.turns % 8 == 0 {
+                self.report();
             }
         }
     }
@@ -107,7 +110,11 @@ impl Compare {
 
 pub struct Bench {
     compare: Option<Compare>,
-    /// Frames before the comparison starts: the game has to be in a level first.
+    /// What is compared after that, last first, and for how many turns each.
+    queue: Vec<String>,
+    turns_each: u32,
+    seconds: f64,
+    /// Seconds before the comparison starts: the game has to be in a level first.
     compare_after: f64,
     every: f64,
     last: Option<Instant>,
@@ -120,7 +127,10 @@ impl Bench {
     pub fn new(settings: &crate::config::Bench) -> Self {
         let now = Instant::now();
         Self {
-            compare: Compare::new(&settings.compare, settings.compare_seconds),
+            compare: settings.compare.first().and_then(|what| Compare::new(what, settings.compare_seconds)),
+            queue: settings.compare.iter().skip(1).rev().cloned().collect(),
+            turns_each: settings.compare_turns,
+            seconds: settings.compare_seconds,
             compare_after: settings.compare_after_seconds,
             every: settings.stats_every_seconds,
             last: None,
@@ -151,6 +161,16 @@ impl Bench {
         if let Some(compare) = &mut self.compare {
             if now.duration_since(self.first).as_secs_f64() >= self.compare_after {
                 compare.frame(now, ms);
+                if self.turns_each > 0 && compare.turns >= self.turns_each {
+                    if compare.turns % 8 != 0 {
+                        compare.report();
+                    }
+                    compare.set(false);
+                    self.compare = self.queue.pop().and_then(|what| Compare::new(&what, self.seconds));
+                    if self.compare.is_none() {
+                        log!("compare: done");
+                    }
+                }
             }
         }
         if self.every > 0.0 {

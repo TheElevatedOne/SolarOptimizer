@@ -103,6 +103,12 @@ fn run(dir: &Path) {
         }
     }
 
+    if config.experimental.rhi_thread || config.bench.compare.iter().any(|c| c.trim().eq_ignore_ascii_case("RHIThread")) {
+        if let Err(e) = rhithread::install() {
+            log!("RHI thread: query results not hooked, the thread will gain little: {e}");
+        }
+    }
+
     let priority = match config.general.priority.to_ascii_lowercase().as_str() {
         "ini" => ue::SET_BY_SYSTEM_SETTINGS_INI,
         "code" => ue::SET_BY_CODE,
@@ -183,16 +189,17 @@ fn on_frame() {
     state.frame += 1;
     state.pinned.tick(state.frame);
     if state.bench.enabled() && state.frame % 3000 == 0 {
-        if let Some((fast, waited)) = readback::counts() {
-            log!("SDF readback: {fast} reads without waiting, {waited} the engine's way");
+        if let Some((direct, fast, waited)) = readback::counts() {
+            log!("SDF readback: {direct} reads from memory, {fast} from a finished copy, {waited} the engine's way");
+        }
+        if rhithread::asked() > 0 {
+            log!("RHI thread: {} query results fetched without stopping it", rhithread::asked());
         }
     }
+    rhithread::poll();
     if state.frame == COMMANDS_AT_FRAME {
         if state.rhi_thread {
-            match rhithread::enable() {
-                Ok(result) => log!("RHI thread: {result}"),
-                Err(e) => log!("RHI thread: not turned on: {e}"),
-            }
+            rhithread::request(true);
         }
         for command in &state.commands {
             match console::exec(command) {

@@ -111,8 +111,9 @@ pub fn section(name: &[u8]) -> Option<(usize, usize)> {
 }
 
 /// The start of the function `address` is in, from the exe's table of functions (its exception directory).
+/// The compiler splits a function into parts, each with its own entry chained to the first one.
 pub fn function_start(address: usize) -> Option<usize> {
-    // SAFETY: reads the headers and the exception directory of the exe, which stays loaded.
+    // SAFETY: reads the headers, the exception directory and unwind data of the exe, which stays loaded.
     unsafe {
         let base = image_base();
         let read_u32 = |o: usize| ((base + o) as *const u32).read_unaligned() as usize;
@@ -120,8 +121,43 @@ pub fn function_start(address: usize) -> Option<usize> {
         let (table, count) = (base + read_u32(directory), read_u32(directory + 4) / 12);
         let entries = std::slice::from_raw_parts(table as *const [u32; 3], count);
         let rva = u32::try_from(address.checked_sub(base)?).ok()?;
-        let entry = entries.get(entries.partition_point(|e| e[0] <= rva).checked_sub(1)?)?;
-        (rva < entry[1]).then_some(base + entry[0] as usize)
+        let mut entry = *entries.get(entries.partition_point(|e| e[0] <= rva).checked_sub(1)?)?;
+        if rva >= entry[1] {
+            return None;
+        }
+        for _ in 0..8 {
+            let info = (base + entry[2] as usize) as *const u8;
+            // Bit 2 of the flags: this entry continues another one, which follows the unwind codes.
+            if entry[2] & 1 != 0 || (*info >> 3) & 4 == 0 {
+                break;
+            }
+            let codes = (*info.add(2) as usize + 1) & !1;
+            entry = info.add(4 + codes * 2).cast::<[u32; 3]>().read_unaligned();
+        }
+        Some(base + entry[0] as usize)
+    }
+}
+
+/// Where the function that starts at `start` ends: the end of the last part that follows it directly.
+pub fn function_end(start: usize) -> Option<usize> {
+    // SAFETY: as `function_start`.
+    unsafe {
+        let base = image_base();
+        let read_u32 = |o: usize| ((base + o) as *const u32).read_unaligned() as usize;
+        let directory = read_u32(0x3C) + 0x18 + 0x70 + 3 * 8;
+        let (table, count) = (base + read_u32(directory), read_u32(directory + 4) / 12);
+        let entries = std::slice::from_raw_parts(table as *const [u32; 3], count);
+        let rva = u32::try_from(start.checked_sub(base)?).ok()?;
+        let mut index = entries.binary_search_by_key(&rva, |e| e[0]).ok()?;
+        // A part that continues another one has bit 2 set in the flags of its unwind data.
+        let continues = |e: &[u32; 3]| e[2] & 1 == 0 && (*((base + e[2] as usize) as *const u8) >> 3) & 4 != 0;
+        while let Some(next) = entries.get(index + 1) {
+            if next[0] != entries[index][1] || !continues(next) {
+                break;
+            }
+            index += 1;
+        }
+        Some(base + entries[index][1] as usize)
     }
 }
 

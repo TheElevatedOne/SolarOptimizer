@@ -3,7 +3,7 @@
 # prefix, the real save or the desktop: the game gets a directory of links to the installed files, its own
 # prefix with a copy of the save, and an offscreen gamescope (or a window on a silent workspace).
 #
-#   tools/run.sh start [--slow] [--window] [--config FILE] [--route FILE] [--label NAME] [--seconds N] [--env K=V]...
+#   tools/run.sh start [--slow] [--window] [--sound] [--config FILE] [--route FILE] [--label NAME] [--seconds N] [--env K=V]...
 #   tools/run.sh stop                 stop the game this script started and keep its log under runs/
 #   tools/run.sh pad "<route line>"   hold one controller state, e.g. pad "A" or pad "- 0 1" (stick forward)
 #   tools/run.sh shot FILE.png        screenshot of the game
@@ -68,7 +68,7 @@ prepare_prefix() {
 }
 
 start() {
-    local slow= window= config=$HERE/SolarOptimizer.toml route= label=run seconds=0
+    local slow= window= sound= config=$HERE/SolarOptimizer.toml route= label=run seconds=0
     local -a extra=()
     while [ $# -gt 0 ]; do
         case $1 in
@@ -78,6 +78,7 @@ start() {
             --route) route=$2; shift ;;
             --label) label=$2; shift ;;
             --seconds) seconds=$2; shift ;;
+            --sound) sound=1 ;;
             --env) extra+=("$2"); shift ;;
             *) die "unknown option $1" ;;
         esac
@@ -93,12 +94,17 @@ start() {
     python3 -c 'import sys; open(sys.argv[1], "w").write("0 0 0 0 0 0 0\n")' "$RIG/pad.txt"
     echo "dxgi.maxDeviceMemory = 4096" > "$RIG/dxvk.conf"
 
+    rm -f "$RIG/sound-guard.txt"
     {
         echo '#!/usr/bin/env bash'
         echo "export WINEPREFIX='$RIG/pfx' GAMEID=0 STORE=none PROTONPATH='$PROTON' UMU_RUNTIME_UPDATE=0"
         # No Steam: the test must not show the account in the game or earn achievements.
         echo "export SteamAppId=0 SteamGameId=0"
-        echo "export WINEDLLOVERRIDES='xinput1_3=n,b'"
+        # Without --sound Wine gets no sound driver, so the game has no sound device at all. (A silent
+        # PulseAudio sink isn't enough: programs like EasyEffects move every stream to their own sink.)
+        local overrides='xinput1_3=n,b'
+        [ -z "$sound" ] && overrides+=';winepulse.drv=d;winealsa.drv=d;wineoss.drv=d'
+        echo "export WINEDLLOVERRIDES='$overrides'"
         echo "export SOLAROPT_FAKE_PAD='Z:$RIG/pad.txt'"
         [ -n "$slow" ] && echo "export DXVK_CONFIG_FILE='$RIG/dxvk.conf'"
         local pair
@@ -117,6 +123,7 @@ start() {
             "$RIG/launch.sh" > "$RIG/gamescope.log" 2>&1 &
         echo $! > "$RIG/run.pid"
     fi
+    [ -z "$sound" ] && command -v pactl > /dev/null && { guard_sound & }
     if [ -n "$route" ]; then
         setsid python3 "$HERE/tools/route.py" "$RIG/pad.txt" "$route" > /dev/null 2>&1 &
         echo $! > "$RIG/route.pid"
@@ -125,6 +132,26 @@ start() {
         sleep "$seconds"
         stop
     fi
+}
+
+# Stops the run if the game makes sound after all: the tests run while the computer is in use.
+guard_sound() {
+    local i
+    for i in $(seq 1 120); do
+        sleep 1
+        [ -f "$RIG/run.pid" ] || return 0
+        if ! python3 -c '
+import json, subprocess, sys
+for s in json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "sink-inputs"])):
+    p = s.get("properties", {})
+    if "Solar" in p.get("application.name", "") or "wine" in p.get("application.process.binary", ""):
+        sys.exit(1)
+'; then
+            echo "sound guard: the game has a sound stream, run stopped" > "$RIG/sound-guard.txt"
+            stop > /dev/null
+            return 1
+        fi
+    done
 }
 
 stop() {

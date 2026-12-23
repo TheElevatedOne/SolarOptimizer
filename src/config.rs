@@ -68,15 +68,33 @@ pub struct Bench {
     /// 0 is off.
     pub stats_every_seconds: f64,
     pub uncap: bool,
-    /// "r.Name=value" or the key of a fix; empty is off.
-    pub compare: String,
+    /// "r.Name=value" or the key of a fix, one or a list; empty is off.
+    #[serde(deserialize_with = "one_or_many")]
+    pub compare: Vec<String>,
     pub compare_seconds: f64,
+    /// Turns per entry of a list; 0 stays with the first entry.
+    pub compare_turns: u32,
     pub compare_after_seconds: f64,
+}
+
+/// A string or a list of strings.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Either {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Either::deserialize(deserializer)? {
+        Either::One(one) if one.trim().is_empty() => Vec::new(),
+        Either::One(one) => vec![one],
+        Either::Many(many) => many,
+    })
 }
 
 impl Default for Bench {
     fn default() -> Self {
-        Self { stats_every_seconds: 0.0, uncap: false, compare: String::new(), compare_seconds: 4.0, compare_after_seconds: 100.0 }
+        Self { stats_every_seconds: 0.0, uncap: false, compare: Vec::new(), compare_seconds: 4.0, compare_turns: 0, compare_after_seconds: 100.0 }
     }
 }
 
