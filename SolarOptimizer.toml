@@ -28,6 +28,10 @@ MemoryRelease = true
 # with it, and every time also looks for messages to the game's window. That takes longer than the deleting,
 # above all on Wine. Now it looks at most once per millisecond.
 MessagePolling = true
+# Cloth is prepared for its simulation when its area loads, all in one frame. The cloth library measures along the
+# cloth from every point to where it is fixed, and some of these walks go in circles until step 1000. Now a walk
+# ends when it starts to repeat (the result is the same), and a cloth that was prepared before is not done again.
+ClothCooking = true
 # Gives the renderer's Direct3D calls a thread of their own (Unreal's "RHI thread"). The engine can do that, but
 # the game leaves it off and plays all of a frame's draw calls back on the render thread. The biggest gain of all
 # (40 % more fps on 16 threads), little on 4 cores. If the picture breaks or the game hangs, turn this one off

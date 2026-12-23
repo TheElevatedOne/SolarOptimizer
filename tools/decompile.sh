@@ -10,9 +10,19 @@ TOOLS=${SOLAR_TOOLS:-$HOME/workdir/modding/solar/.tools}/ghidra
 PROJECT=${SOLAR_GHIDRA_PROJECT:-$HOME/workdir/modding/solar/ghidra-project}
 RIG=${SOLAR_RIG:-$HOME/workdir/modding/solar/.rig}
 GHIDRA=$(ls -d "$TOOLS"/ghidra_*_PUBLIC | tail -1)
+EXE=${SOLAR_EXE:-$HOME/.local/share/Steam/steamapps/common/Solar Ash/Solar/Binaries/Win64/Solar-Win64-Shipping.exe}
+# An address inside a function stands for the function; "-address" removes a function made there by mistake.
+mapfile -t starts < <(python3 "$HERE/func.py" "$EXE" --start "$@")
+wanted=()
+for given in "$@"; do
+    start=${starts[0]}; starts=("${starts[@]:1}"); given=${given#0x}
+    [[ $start == "$given" ]] || wanted+=("-$given")
+    wanted+=("$start")
+done
 out=$(mktemp --suffix=.c)
 "$GHIDRA/support/analyzeHeadless" "$PROJECT" Solar -process Solar-Win64-Shipping.exe -noanalysis \
-    -scriptPath "$HERE/ghidra" -postScript Decompile.java "$out" "$@" > "$PROJECT/decompile.log" 2>&1 || { tail -5 "$PROJECT/decompile.log" >&2; exit 1; }
+    -scriptPath "$HERE/ghidra" -postScript Decompile.java "$out" "${wanted[@]}" > "$PROJECT/decompile.log" 2>&1 || { tail -5 "$PROJECT/decompile.log" >&2; exit 1; }
+if grep -m1 'SCRIPT ERROR' "$PROJECT/decompile.log" >&2; then exit 1; fi
 python3 - "$out" "$RIG/names.generated.toml" "$HERE/names.toml" <<'PY'
 import re, sys
 names = {}

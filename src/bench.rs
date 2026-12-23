@@ -100,6 +100,7 @@ impl Compare {
                     crate::names::set_enabled(on);
                     crate::memory::set_enabled(on);
                     crate::messages::set_enabled(on);
+                    crate::cloth::set_enabled(on);
                     crate::rhithread::request(on);
                 } else if name.eq_ignore_ascii_case("SDFReadback") {
                     crate::readback::set_enabled(on);
@@ -109,6 +110,8 @@ impl Compare {
                     crate::memory::set_enabled(on);
                 } else if name.eq_ignore_ascii_case("MessagePolling") {
                     crate::messages::set_enabled(on);
+                } else if name.eq_ignore_ascii_case("ClothCooking") {
+                    crate::cloth::set_enabled(on);
                 } else if name.eq_ignore_ascii_case("RHIThread") {
                     crate::rhithread::request(on);
                 }

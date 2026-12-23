@@ -36,6 +36,11 @@ The first fix in the game's own code, and the tools that found it.
 - Fix `MessagePolling` (on by default), against drops after an area was unloaded: for every object the garbage
   collector deletes, the game thread also looked for messages to its window. Now once per millisecond. The
   worst frame of an unload: 36 to 31 ms.
+- Fix `ClothCooking` (on by default), against a stutter each time an area with cloth loads: the cloth library
+  looks for the way over the cloth from every point to where it is fixed, and some of these searches went in
+  circles until step 1000. They now end at the first repeat, and the result of a cloth is kept for the next time.
+  One cloth near the first save point took 19 ms, now 3 ms and after that 0.04 ms; the frame in which its area
+  appears 30 to 13 ms. Checked against the library's own result for 10 cloths: bit for bit the same.
 - `[Console] Commands`.
 - `[Bench] Compare`: switches one fix or console variable on and off in turns and logs both frame times.
 

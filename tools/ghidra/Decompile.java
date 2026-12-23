@@ -18,6 +18,10 @@ public class Decompile extends GhidraScript {
         decompiler.openProgram(currentProgram);
         try (PrintWriter out = new PrintWriter(args[0])) {
             for (int i = 1; i < args.length; i++) {
+                if (args[i].startsWith("-")) {
+                    removeFunctionAt(currentProgram.getImageBase().add(Long.parseLong(args[i].substring(1), 16)));
+                    continue;
+                }
                 long rva = Long.parseLong(args[i].replace("0x", ""), 16);
                 Address address = currentProgram.getImageBase().add(rva);
                 new DisassembleCommand(address, null, true).applyTo(currentProgram, monitor);

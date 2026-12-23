@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""func.py <exe> <rva>... [--depth N]
+"""func.py <exe> <rva>... [--depth N] [--start]
 
 What a function of the exe refers to, for working out what it is: the text constants it uses, the functions
 it calls (named where tools/names.toml or the generated names know them) and the vtable offsets of its
 indirect calls. --depth 1 also lists the text constants of the functions it calls.
+--start only prints where the function that holds each address begins.
 """
 import bisect, os, re, struct, sys
 import pefile
@@ -22,6 +23,26 @@ pdata = next(s for s in pe.sections if s.Name.startswith(b'.pdata')).get_data()
 entries = sorted(struct.unpack_from('<III', pdata, i) for i in range(0, len(pdata) - 11, 12))
 starts = [e[0] for e in entries]
 cs = Cs(CS_ARCH_X86, CS_MODE_64)
+
+
+def start_of(rva):
+    """Start of the function that holds an address: big functions are split, each part points to its parent."""
+    i = bisect.bisect_right(starts, rva) - 1
+    entry = entries[i] if i >= 0 else None
+    if entry is None or not entry[0] <= rva < entry[1]:
+        return rva
+    while True:
+        head = pe.get_data(entry[2], 4)
+        if not (head[0] >> 3) & 4:
+            return entry[0]
+        entry = struct.unpack('<III', pe.get_data(entry[2] + 4 + 2 * (head[2] + (head[2] & 1)), 12))
+
+
+if '--start' in args:
+    for a in args[1:]:
+        if a != '--start':
+            print(format(start_of(int(a, 16)), 'x'))
+    sys.exit()
 
 names = {}
 rig = os.environ.get('SOLAR_RIG', os.path.expanduser('~/workdir/modding/solar/.rig'))

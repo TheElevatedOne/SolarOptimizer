@@ -11,6 +11,8 @@ mod config;
 #[cfg(windows)]
 mod bench;
 #[cfg(windows)]
+mod cloth;
+#[cfg(windows)]
 mod console;
 #[cfg(windows)]
 mod cvars;

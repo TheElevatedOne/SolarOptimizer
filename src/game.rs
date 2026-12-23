@@ -12,6 +12,7 @@ use windows::Win32::{
 
 use crate::{
     bench::Bench,
+    cloth,
     config::{self, Config},
     console,
     cvars::Pinned,
@@ -117,6 +118,11 @@ fn run(dir: &Path) {
     if config.fixes.message_polling {
         if let Err(e) = messages::install() {
             log!("message polling: left as it is: {e}");
+        }
+    }
+    if config.fixes.cloth_cooking {
+        if let Err(e) = cloth::install(std::env::var_os("SOLAROPT_VERIFY_CLOTH").is_some()) {
+            log!("cloth cooking: left as it is: {e}");
         }
     }
     if config.fixes.debug_name_lookups {
@@ -228,6 +234,10 @@ fn on_frame() {
         let (asked, looked) = messages::counts();
         if asked > 0 {
             log!("message polling: asked {asked} times, looked {looked} times");
+        }
+        let (made, known) = cloth::counts();
+        if made > 0 {
+            log!("cloth cooking: {made} cloths, {known} of them known already");
         }
         if rhithread::asked() > 0 {
             log!("RHI thread: {} query results fetched without stopping it", rhithread::asked());

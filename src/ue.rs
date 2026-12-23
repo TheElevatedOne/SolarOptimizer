@@ -92,9 +92,14 @@ pub fn image_base() -> usize {
 
 /// Start and size of a section of the exe, by its name in the section table (`b".data"`).
 pub fn section(name: &[u8]) -> Option<(usize, usize)> {
-    // SAFETY: reads the headers of the exe, which stays loaded.
+    section_of(image_base(), name)
+}
+
+/// The same for any loaded module.
+fn section_of(module: usize, name: &[u8]) -> Option<(usize, usize)> {
+    // SAFETY: reads the headers of a module that stays loaded.
     unsafe {
-        let base = image_base() as *const u8;
+        let base = module as *const u8;
         if base.is_null() {
             return None;
         }
@@ -129,6 +134,31 @@ pub fn import_slot(dll: &str, ordinal: u64) -> Option<*mut usize> {
                     .map(|(_, slot)| slot as *mut usize);
             }
             descriptor += 20;
+        }
+        None
+    }
+}
+
+/// The entry that holds the address of `name` from `dll`, a library the exe loads at the first call into it.
+/// Until then the entry leads to code that loads the library and puts the real address there.
+pub fn delay_import_slot(dll: &str, name: &str) -> Option<*mut usize> {
+    // SAFETY: reads the headers and the delay import directory of the exe, which stays loaded.
+    unsafe {
+        let base = image_base();
+        let read_u32 = |o: usize| ((base + o) as *const u32).read_unaligned() as usize;
+        let text = |o: usize| std::ffi::CStr::from_ptr((base + o) as *const _).to_str().unwrap_or_default();
+        let mut descriptor = read_u32(read_u32(0x3C) + 0x18 + 0x70 + 13 * 8);
+        while descriptor != 0 && read_u32(descriptor + 4) != 0 {
+            if text(read_u32(descriptor + 4)).eq_ignore_ascii_case(dll) {
+                let (slots, names) = (base + read_u32(descriptor + 12), base + read_u32(descriptor + 16));
+                return (0..)
+                    .map(|i| (((names + i * 8) as *const u64).read_unaligned(), slots + i * 8))
+                    .take_while(|(entry, _)| *entry != 0)
+                    // Bit 63: by number instead of by name. Two bytes of a hint come before the name.
+                    .find(|(entry, _)| entry >> 63 == 0 && text(*entry as usize + 2) == name)
+                    .map(|(_, slot)| slot as *mut usize);
+            }
+            descriptor += 32;
         }
         None
     }
@@ -185,10 +215,15 @@ pub fn function_end(start: usize) -> Option<usize> {
     }
 }
 
-/// A section's bytes.
+/// Where a section of the exe is, and its bytes.
 pub fn section_bytes(name: &[u8]) -> Option<(usize, &'static [u8])> {
-    let (start, size) = section(name)?;
-    // SAFETY: a mapped section of the exe.
+    section_bytes_of(image_base(), name)
+}
+
+/// The same for any module that stays loaded.
+pub fn section_bytes_of(module: usize, name: &[u8]) -> Option<(usize, &'static [u8])> {
+    let (start, size) = section_of(module, name)?;
+    // SAFETY: a mapped section of the module.
     Some((start, unsafe { std::slice::from_raw_parts(start as *const u8, size) }))
 }
 
@@ -365,17 +400,22 @@ pub fn manager_slot(function: usize) -> Option<usize> {
     }
 }
 
-/// The one place in the code that matches `pattern` (`None` is any byte), or nothing if there are several.
+/// The one place in the exe's code that matches `pattern` (`None` is any byte), or nothing if there are several.
 pub fn find_code(pattern: &[Option<u8>]) -> Option<usize> {
     let (start, bytes) = section_bytes(b".text")?;
+    find(bytes, pattern).map(|at| start + at)
+}
+
+/// The one offset in `bytes` where `pattern` matches.
+pub fn find(bytes: &[u8], pattern: &[Option<u8>]) -> Option<usize> {
     let first = pattern.first().copied().flatten()?;
     let mut found = None;
-    for i in 0..bytes.len().saturating_sub(pattern.len()) {
+    for i in 0..(bytes.len() + 1).saturating_sub(pattern.len()) {
         if bytes[i] == first && pattern.iter().zip(&bytes[i..]).all(|(p, b)| p.is_none_or(|p| p == *b)) {
             if found.is_some() {
                 return None;
             }
-            found = Some(start + i);
+            found = Some(i);
         }
     }
     found

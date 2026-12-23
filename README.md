@@ -37,6 +37,9 @@ That is why the game's graphics settings change so little.
   thread **102 fps**.
 - **Message polling fix** (`MessagePolling`, on). After an area was unloaded, the game looked for window messages
   once for every deleted object. Now once per millisecond.
+- **Cloth fix** (`ClothCooking`, on). When an area with cloth loaded, the cloth library walked in circles over it
+  a thousand steps at a time, always with the same result. One cloth near the first save point: **19 → 3 ms** the
+  first time and nothing after that. The frame in which its area appears: 30 → 13 ms.
 - **Presets** (`[Preset]`, off). `Balanced` and `Performance` cut shadow work and ambient occlusion. They are
   limits, so they never give more than the game's own setting. Balanced: 9.6 → 8.9 ms, Performance another 5 %.
 - **`[Upscaler]`** (off). Lowers `r.ScreenPercentage` and turns on temporal anti-aliasing with
@@ -78,6 +81,7 @@ To remove the mod, delete `dxgi.dll`, `SolarOptimizer.toml` and `SolarOptimizer.
 | `Fixes` | `DebugNameLookups` | `true` | The debug name fix |
 | `Fixes` | `MemoryRelease` | `true` | The memory release fix |
 | `Fixes` | `MessagePolling` | `true` | The message polling fix |
+| `Fixes` | `ClothCooking` | `true` | The cloth fix |
 | `Fixes` | `RHIThread` | `true` | The RHI thread. If the picture breaks or the game hangs, turn this one off first |
 | `Preset` | `Name` | `"Original"` | `Original`, `Balanced` or `Performance` |
 | `Upscaler` | `Enabled` | `false` | Render at a lower resolution and upsample |
