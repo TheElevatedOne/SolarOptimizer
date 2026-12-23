@@ -178,7 +178,70 @@ unsafe extern "system" fn on_exception(pointers: *mut ExceptionPointers) -> i32 
             }
         }
     }
+    // SAFETY: as above.
+    unsafe { report_fault(pointers) };
     0 // EXCEPTION_CONTINUE_SEARCH: the game's own handler ends it
+}
+
+/// Writes the first few faults to the log: the game's own crash handler leaves nothing behind in this build.
+///
+/// # Safety
+/// `pointers` is what the system passed to the exception handler.
+unsafe fn report_fault(pointers: *mut ExceptionPointers) {
+    static REPORTED: AtomicU32 = AtomicU32::new(0);
+    unsafe {
+        let record = &*(*pointers).record;
+        let what = match record.code {
+            0xC000_0005 => "access violation",
+            0xC000_001D => "illegal instruction",
+            0xC000_0096 => "privileged instruction",
+            0xC000_0094 => "division by zero",
+            0xC000_0409 => "fail fast",
+            0x8000_0003 => "breakpoint",
+            _ => return,
+        };
+        if REPORTED.fetch_add(1, Ordering::Relaxed) >= 4 {
+            return;
+        }
+        let exe = crate::ue::image_base();
+        let (text, text_size) = crate::ue::section(b".text").unwrap_or((0, 0));
+        let place = |address: usize| {
+            if (exe..text + text_size).contains(&address) { format!("exe+{:#x}", address - exe) } else { format!("{address:#x}") }
+        };
+        let id = GetCurrentThreadId();
+        let name = NAMES
+            .try_lock()
+            .ok()
+            .and_then(|names| names.iter().find(|(other, _)| *other == id).map(|(_, name)| name.clone()))
+            .unwrap_or_else(|| format!("thread {id}"));
+        let context = (*pointers).context as *const u8;
+        let rsp = context.add(CONTEXT_RSP).cast::<u64>().read_unaligned() as usize;
+        // What looks like return addresses into the exe on the stack: not exact, but enough to see the way here.
+        let mut stack = String::new();
+        let mut found = 0;
+        // The thread's stack ends at the address its TEB names.
+        let stack_end: usize;
+        std::arch::asm!("mov {}, gs:[8]", out(reg) stack_end, options(nostack, readonly, preserves_flags));
+        for i in 0..512 {
+            if rsp + i * 8 + 8 > stack_end {
+                break;
+            }
+            let value = ((rsp + i * 8) as *const usize).read_volatile();
+            if (text..text + text_size).contains(&value) {
+                stack.push_str(&format!(" exe+{:#x}", value - exe));
+                found += 1;
+                if found == 14 {
+                    break;
+                }
+            }
+        }
+        let detail = if record.code == 0xC000_0005 && record.parameters >= 2 {
+            format!(" ({} {:#x})", ["reading", "writing"].get(record.information[0]).copied().unwrap_or("executing"), record.information[1])
+        } else {
+            String::new()
+        };
+        log!("fault: {what}{detail} at {} on {name}; stack:{stack}", place(record.address as usize));
+    }
 }
 
 /// A loaded module and its table of functions.
