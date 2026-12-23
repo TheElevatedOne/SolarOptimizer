@@ -1,4 +1,4 @@
-//! SolarOptimizer: a Solar Ash mod loaded as `xinput1_3.dll`.
+//! SolarOptimizer: a Solar Ash mod loaded as `dxgi.dll`.
 //!
 //! The game is Unreal Engine 4.25 on Direct3D 11. Everything this mod does goes through the engine's console
 //! variables: it waits for the console manager, hooks the function the engine calls on the game thread once per
@@ -22,6 +22,8 @@ mod game;
 mod log;
 #[cfg(windows)]
 mod names;
+#[cfg(windows)]
+mod pad;
 #[cfg(windows)]
 mod profile;
 #[cfg(windows)]

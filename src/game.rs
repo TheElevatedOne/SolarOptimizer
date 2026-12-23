@@ -15,7 +15,7 @@ use crate::{
     config::{self, Config},
     console,
     cvars::Pinned,
-    dump, log, names, profile, readback, rhithread, ue,
+    dump, log, names, pad, profile, proxy, readback, rhithread, ue,
 };
 
 const DLL_PROCESS_ATTACH: u32 = 1;
@@ -82,7 +82,12 @@ fn command_line() -> String {
 fn run(dir: &Path) {
     log::init(&dir.join("SolarOptimizer.log"));
     std::panic::set_hook(Box::new(|info| log!("error: {info}")));
-    log!("SolarOptimizer {}", env!("CARGO_PKG_VERSION"));
+    log!("SolarOptimizer {}, in front of {}", env!("CARGO_PKG_VERSION"), proxy::real_path().display());
+    match pad::install() {
+        Ok(true) => log!("controller 1 is the script in SOLAROPT_FAKE_PAD"),
+        Ok(false) => {}
+        Err(e) => log!("scripted controller: {e}"),
+    }
 
     let (config, problem) = Config::load(&dir.join("SolarOptimizer.toml"));
     if let Some(problem) = problem {

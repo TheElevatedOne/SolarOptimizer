@@ -14,6 +14,9 @@ The first fix in the game's own code, and the tools that found it.
   shader parameter table from text into an engine name (measure, hash, search the table of all names under a
   lock), only to have it for an error message. Those seven calls are skipped. 10.1 to 9.6 ms per frame (-5 %)
   standing, 4 cores; same picture.
+- The mod is now `dxgi.dll` instead of `xinput1_3.dll`, because an XInput proxy stops controllers from working
+  through Steam Input. The launch option on Linux changes to `WINEDLLOVERRIDES="dxgi=n,b" %command%`.
+  `make install` moves another mod's `dxgi.dll` and this mod's old files aside.
 - `[Preset] Name`: "Balanced" and "Performance", visible cuts as limits on top of the game's own setting
   (shadow casters by size, shadow distance, cascades, ambient occlusion). Measured standing, 4 cores:
   Balanced 9.6 to 8.9 ms, Performance another 5 %.

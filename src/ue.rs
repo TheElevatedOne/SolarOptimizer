@@ -110,6 +110,30 @@ pub fn section(name: &[u8]) -> Option<(usize, usize)> {
     }
 }
 
+/// The entry of the exe's import table that holds the address of `dll`'s export number `ordinal`.
+pub fn import_slot(dll: &str, ordinal: u64) -> Option<*mut usize> {
+    const BY_ORDINAL: u64 = 1 << 63;
+    // SAFETY: reads the headers and the import directory of the exe, which stays loaded.
+    unsafe {
+        let base = image_base();
+        let read_u32 = |o: usize| ((base + o) as *const u32).read_unaligned() as usize;
+        let mut descriptor = read_u32(read_u32(0x3C) + 0x18 + 0x70 + 8);
+        while read_u32(descriptor + 12) != 0 {
+            let name = std::ffi::CStr::from_ptr((base + read_u32(descriptor + 12)) as *const _);
+            if name.to_str().is_ok_and(|n| n.eq_ignore_ascii_case(dll)) {
+                let (names, slots) = (base + read_u32(descriptor), base + read_u32(descriptor + 16));
+                return (0..)
+                    .map(|i| (((names + i * 8) as *const u64).read_unaligned(), slots + i * 8))
+                    .take_while(|(entry, _)| *entry != 0)
+                    .find(|(entry, _)| *entry == BY_ORDINAL | ordinal)
+                    .map(|(_, slot)| slot as *mut usize);
+            }
+            descriptor += 20;
+        }
+        None
+    }
+}
+
 /// The start of the function `address` is in, from the exe's table of functions (its exception directory).
 /// The compiler splits a function into parts, each with its own entry chained to the first one.
 pub fn function_start(address: usize) -> Option<usize> {

@@ -88,7 +88,8 @@ start() {
     [ -f "$DLL" ] || die "no DLL; make build"
     prepare_game
     prepare_prefix
-    cp "$DLL" "$BIN/xinput1_3.dll"
+    rm -f "$BIN/xinput1_3.dll"
+    cp "$DLL" "$BIN/dxgi.dll"
     cp "$config" "$BIN/SolarOptimizer.toml"
     rm -f "$BIN/SolarOptimizer.log" "$BIN"/SolarOptimizer.profile*.txt "$BIN/SolarOptimizer.ticks.txt" "$BIN/SolarOptimizer.objects.txt"
     python3 -c 'import sys; open(sys.argv[1], "w").write("0 0 0 0 0 0 0\n")' "$RIG/pad.txt"
@@ -102,7 +103,7 @@ start() {
         echo "export SteamAppId=0 SteamGameId=0"
         # Without --sound Wine gets no sound driver, so the game has no sound device at all. (A silent
         # PulseAudio sink isn't enough: programs like EasyEffects move every stream to their own sink.)
-        local overrides='xinput1_3=n,b'
+        local overrides='dxgi=n,b'
         [ -z "$sound" ] && overrides+=';winepulse.drv=d;winealsa.drv=d;wineoss.drv=d'
         echo "export WINEDLLOVERRIDES='$overrides'"
         echo "export SOLAROPT_FAKE_PAD='Z:$RIG/pad.txt'"

@@ -4,7 +4,6 @@ version = "0.2.0"
 edition = "2024"
 description = "Solar Ash DLL mod: fixes engine settings the game ships wrong, pins console variables, renders at a lower resolution with the engine's temporal upsampling"
 publish = false
-build = "build.rs"
 
 [lib]
 name = "SolarOptimizer"

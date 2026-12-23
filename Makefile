@@ -26,21 +26,27 @@ build:
 test:
 	$(CARGO) test --target $(HOST)
 
-# The game loads the mod as xinput1_3.dll. A config you edited is kept; one from before the 0.1.0 restart
-# (it has a [Bench] section) is moved aside, because its keys no longer exist.
+# The game loads the mod as dxgi.dll. What is in its way is moved to $(OLD_DIR), never deleted: another mod's
+# dxgi.dll, this mod's own xinput1_3.dll from before it was a dxgi.dll, and a config from before the 0.1.0
+# restart ([[Toggle]] sections), whose keys no longer exist. A newer config is kept as it is.
+OLD_DIR      ?= $(BIN_DIR)/SolarOptimizer-old
+SET_ASIDE    := set_aside() { mkdir -p "$(OLD_DIR)" && mv --backup=numbered "$$1" "$(OLD_DIR)/" && echo "moved $$1 to $(OLD_DIR)"; }
+
 install: build
-	@if grep -qs '^\[Bench\]' "$(BIN_DIR)/SolarOptimizer.toml"; then \
-		mv "$(BIN_DIR)/SolarOptimizer.toml" "$(BIN_DIR)/SolarOptimizer.toml.old"; \
-		echo "old config kept as SolarOptimizer.toml.old"; fi
-	cp $(DLL) "$(BIN_DIR)/xinput1_3.dll"
-	cp -n SolarOptimizer.toml "$(BIN_DIR)/" || true
+	@$(SET_ASIDE); cd "$(BIN_DIR)" && \
+	if [ -f dxgi.dll ] && ! grep -q SolarOptimizer dxgi.dll; then set_aside dxgi.dll; fi; \
+	for f in xinput1_3.dll xinput1_3.dll.off; do if grep -qs SolarOptimizer $$f; then set_aside $$f; fi; done; \
+	if grep -qs '^\[\[Toggle\]\]' SolarOptimizer.toml; then set_aside SolarOptimizer.toml; fi
+	cp $(DLL) "$(BIN_DIR)/dxgi.dll"
+	[ -f "$(BIN_DIR)/SolarOptimizer.toml" ] || cp SolarOptimizer.toml "$(BIN_DIR)/"
 
 uninstall:
-	rm -f "$(BIN_DIR)/xinput1_3.dll" "$(BIN_DIR)/SolarOptimizer.toml" "$(BIN_DIR)/SolarOptimizer.log"
+	@if grep -qs SolarOptimizer "$(BIN_DIR)/dxgi.dll"; then rm -f "$(BIN_DIR)/dxgi.dll"; fi
+	rm -f "$(BIN_DIR)/SolarOptimizer.toml" "$(BIN_DIR)/SolarOptimizer.log"
 
 dist: build
 	rm -rf dist && mkdir -p dist/SolarOptimizer
-	cp $(DLL) dist/SolarOptimizer/xinput1_3.dll
+	cp $(DLL) dist/SolarOptimizer/dxgi.dll
 	cp SolarOptimizer.toml README.md CHANGELOG.md dist/SolarOptimizer/
 	cd dist && zip -qr SolarOptimizer-$$(grep -m1 '^version' ../Cargo.toml | cut -d'"' -f2).zip SolarOptimizer
 

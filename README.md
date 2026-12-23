@@ -41,16 +41,19 @@ That is why the game's graphics settings change so little.
 
 ## Installation
 
-1. Copy `xinput1_3.dll` and `SolarOptimizer.toml` into `Solar Ash/Solar/Binaries/Win64/`.
-2. On Linux, set the game's Steam launch options, so that Wine loads this file and not its own:
+1. Copy `dxgi.dll` and `SolarOptimizer.toml` into `Solar Ash/Solar/Binaries/Win64/`. Only one mod can be
+   `dxgi.dll`: move another one (ReShade, an FSR mod) out of the directory first.
+2. On Linux, set the game's Steam launch options, so that Wine loads this file:
 
    ```text
-   WINEDLLOVERRIDES="xinput1_3=n,b" %command%
+   WINEDLLOVERRIDES="dxgi=n,b" %command%
    ```
 
 3. Start the game. `SolarOptimizer.log` appears next to the DLL and says what was set.
 
-To remove the mod, delete `xinput1_3.dll`, `SolarOptimizer.toml` and `SolarOptimizer.log`.
+Controllers are not touched, so Steam Input works as without the mod.
+
+To remove the mod, delete `dxgi.dll`, `SolarOptimizer.toml` and `SolarOptimizer.log`.
 
 ## Configuration
 
@@ -82,7 +85,7 @@ shared toolchain directory (`TOOLCHAIN`).
 ```sh
 make build      # target/x86_64-pc-windows-gnu/release/SolarOptimizer.dll
 make test       # the settings file's tests, on this machine
-make install    # copy it into the game as xinput1_3.dll, with the config if there is none
+make install    # copy it into the game as dxgi.dll, with the config if there is none; moves another dxgi.dll aside
 make dist       # dist/SolarOptimizer-<version>.zip
 ```
 
@@ -96,7 +99,7 @@ not included, give your own in `SOLAR_PAK_KEY`), `disasm.py` and `xref.py` (disa
 
 ## How it works
 
-The DLL is a proxy for `xinput1_3.dll`: it passes the game's controller calls on to the real one. It finds the
+The DLL is a proxy for `dxgi.dll`: it passes the game's calls on to the real one (DXVK's on Linux). It finds the
 engine's console manager by the code its inlined getter compiles to, checks the manager's layout against two of
 its functions, and hooks the function the engine calls on the game thread once per frame. No fixed addresses.
 

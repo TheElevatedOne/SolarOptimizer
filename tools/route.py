@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """route.py <pad file> <route file>
 
-Plays a scripted controller for the test rig: the mod's xinput proxy reads the pad file when
+Plays a scripted controller for the test rig: the mod reads the pad file when
 SOLAROPT_FAKE_PAD names it. A route is lines of
 
     seconds  buttons  [lx ly rx ry lt rt]
