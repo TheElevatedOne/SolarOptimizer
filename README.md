@@ -7,9 +7,9 @@ see; cuts that can be seen are presets you turn on.
 
 > [!IMPORTANT]
 > Version 0.2.0 is not released. Everything below was measured on one machine: Linux, Proton, DXVK, Ryzen 7
-> 5700X, RX 6750 XT, the game pinned to 4 cores to stand in for an older processor, 1600x900, standing at the
-> first save point of Broken Capital. It has not run on Windows or on a real 4 GB card, and nobody has played
-> a long session with it yet.
+> 5700X, RX 6750 XT. "4 cores" means the same processor with the game limited to 4 of its cores, to stand in for
+> an older one; it is still faster than a real one from 2015. It has not run on Windows or on a real 4 GB card,
+> and nobody has played a long session with it yet.
 
 ## What the game is
 
@@ -23,14 +23,15 @@ That is why the game's graphics settings change so little.
 - **Cloud readback fix** (`SDFReadback`, on). Every frame the game reads answers from its cloud renderer back
   from the graphics card. The engine's Direct3D 11 code does that in a way that makes the render thread wait
   until the card has finished the whole previous frame, so processor and card take turns. The mod reads the
-  same bytes without the wait: **14.0 → 10.6 ms** per frame standing, **22.6 → 16.3 ms** while skating.
+  same bytes without the wait: **14.0 → 10.6 ms** per frame standing at the first save point of Broken Capital,
+  **22.6 → 16.3 ms** while skating (4 cores, 1600x900).
 - **Debug name fix** (`DebugNameLookups`, on). For every draw call the renderer looked up the name of each
   shader parameter table in the engine's table of all names, only to have it for an error message. Skipped:
   **10.1 → 9.6 ms**.
-  Both fixes together on a roaming route: **13.4 → 9.6 ms** (75 → 104 fps).
+  Both fixes together on a roaming route: **13.4 → 9.6 ms** (75 → 104 fps, 4 cores).
 - **RHI thread** (`RHIThread`, on). Gives the Direct3D calls a thread of their own, which the engine supports but
   this game never used: **119 → 167 fps** on 16 threads at 1080p Ultra. With 4 cores there is little room for one
-  more thread: 102 → 106 fps.
+  more thread: 112 → 116 fps on average, the slowest half second the same, 1 % lows a little lower (58 → 54).
 - **Memory release fix** (`MemoryRelease`, on). While an area loads, the engine gave thousands of memory blocks per
   second back to the system, holding a lock every other thread was waiting for. They are now kept for the next
   request or given back on a separate thread. In the slowest half second of loading: **70 → 85 fps**, with the RHI
@@ -40,6 +41,13 @@ That is why the game's graphics settings change so little.
 - **Cloth fix** (`ClothCooking`, on). When an area with cloth loaded, the cloth library walked in circles over it
   a thousand steps at a time, always with the same result. One cloth near the first save point: **19 → 3 ms** the
   first time and nothing after that. The frame in which its area appears: 30 → 13 ms.
+- **File reading fix** (`FileReading`, on). The game's files are encrypted and compressed. The engine decrypts them,
+  adds up their checksums and unpacks them with old, slow code: a fifth of all processor time on 4 cores while an
+  area loads. Now the processor's own instructions and libdeflate do it, with the same result.
+- **Loading wait fix** (`LoadingWait`, on). While the thread that loads the world waited for the disk, it asked over
+  and over whether something had arrived. Now it sleeps until something does. Together with the file reading fix, in
+  the slowest half second of loading: **63 → 70 fps** on 4 cores, where an area is also there half a second
+  earlier; 110 → 117 fps on 16 threads.
 - **Presets** (`[Preset]`, off). `Balanced` and `Performance` cut shadow work and ambient occlusion. They are
   limits, so they never give more than the game's own setting. Balanced: 9.6 → 8.9 ms, Performance another 5 %.
 - **`[Upscaler]`** (off). Lowers `r.ScreenPercentage` and turns on temporal anti-aliasing with
@@ -82,6 +90,8 @@ To remove the mod, delete `dxgi.dll`, `SolarOptimizer.toml` and `SolarOptimizer.
 | `Fixes` | `MemoryRelease` | `true` | The memory release fix |
 | `Fixes` | `MessagePolling` | `true` | The message polling fix |
 | `Fixes` | `ClothCooking` | `true` | The cloth fix |
+| `Fixes` | `FileReading` | `true` | The file reading fix |
+| `Fixes` | `LoadingWait` | `true` | The loading wait fix |
 | `Fixes` | `RHIThread` | `true` | The RHI thread. If the picture breaks or the game hangs, turn this one off first |
 | `Preset` | `Name` | `"Original"` | `Original`, `Balanced` or `Performance` |
 | `Upscaler` | `Enabled` | `false` | Render at a lower resolution and upsample |
