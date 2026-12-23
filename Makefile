@@ -28,7 +28,8 @@ test:
 
 # The game loads the mod as dxgi.dll. What is in its way is moved to $(OLD_DIR), never deleted: another mod's
 # dxgi.dll, this mod's own xinput1_3.dll from before it was a dxgi.dll, and a config from before the 0.1.0
-# restart ([[Toggle]] sections), whose keys no longer exist. A newer config is kept as it is.
+# restart ([[Toggle]] sections), whose keys no longer exist. A config that is still the default of an earlier commit
+# is replaced with today's default; one that was changed is kept as it is.
 OLD_DIR      ?= $(BIN_DIR)/SolarOptimizer-old
 SET_ASIDE    := set_aside() { mkdir -p "$(OLD_DIR)" && mv --backup=numbered "$$1" "$(OLD_DIR)/" && echo "moved $$1 to $(OLD_DIR)"; }
 
@@ -38,7 +39,12 @@ install: build
 	for f in xinput1_3.dll xinput1_3.dll.off; do if grep -qs SolarOptimizer $$f; then set_aside $$f; fi; done; \
 	if grep -qs '^\[\[Toggle\]\]' SolarOptimizer.toml; then set_aside SolarOptimizer.toml; fi
 	cp $(DLL) "$(BIN_DIR)/dxgi.dll"
-	[ -f "$(BIN_DIR)/SolarOptimizer.toml" ] || cp SolarOptimizer.toml "$(BIN_DIR)/"
+	@installed="$(BIN_DIR)/SolarOptimizer.toml"; replace() { cp SolarOptimizer.toml "$$installed" && echo "settings: today's defaults"; }; \
+	if [ ! -f "$$installed" ]; then replace; \
+	elif cmp -s SolarOptimizer.toml "$$installed"; then echo "settings: up to date"; \
+	else for c in $$(git log --format=%h -- SolarOptimizer.toml); do \
+	  if git show $$c:SolarOptimizer.toml | cmp -s - "$$installed"; then replace; exit; fi; done; \
+	  echo "settings: yours are kept; compare them with SolarOptimizer.toml for new keys"; fi
 
 uninstall:
 	@if grep -qs SolarOptimizer "$(BIN_DIR)/dxgi.dll"; then rm -f "$(BIN_DIR)/dxgi.dll"; fi
