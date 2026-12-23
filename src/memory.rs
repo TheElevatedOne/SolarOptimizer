@@ -121,9 +121,9 @@ fn redirect(code: &[u8], import: PCSTR, hook: usize) -> Result<(), String> {
     let pattern: Vec<_> = code.iter().chain(&[0x48, 0xFF, 0x25]).map(|b| Some(*b)).collect();
     let at = ue::find_code(&pattern).ok_or("a function of the allocator isn't in the exe")?;
     let end = at + pattern.len();
-    // SAFETY: the jump just found and the entry of the import table it goes through.
+    // SAFETY: the entry of the import table that the jump just found goes through.
     let (target, expected) = unsafe {
-        let slot = (end + 4).wrapping_add_signed((end as *const i32).read_unaligned() as isize);
+        let slot = ue::operand(end);
         let kernel = GetModuleHandleA(s!("kernel32.dll")).map_err(|e| e.to_string())?;
         (*(slot as *const usize), GetProcAddress(kernel, import).map(|f| f as usize))
     };

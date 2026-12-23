@@ -221,10 +221,8 @@ unsafe extern "system" fn walk(cooker: *mut c_void, target: u32, place: *mut Pla
 fn replace_walk(library: usize) -> Result<(), String> {
     let (start, bytes) = ue::section_bytes_of(library, b".text").ok_or("the cloth library has no code")?;
     let at = start + ue::find(bytes, WALK).ok_or("the loop isn't in the cloth library")?;
-    // SAFETY: the operands of the calls just found.
-    let target = |o: usize| unsafe { (at + o + 4).wrapping_add_signed(((at + o) as *const i32).read_unaligned() as isize) };
-    FROM_CORNER.store(target(FROM_CORNER_AT), Ordering::Relaxed);
-    FROM_EDGE.store(target(FROM_EDGE_AT), Ordering::Relaxed);
+    FROM_CORNER.store(ue::operand(at + FROM_CORNER_AT), Ordering::Relaxed);
+    FROM_EDGE.store(ue::operand(at + FROM_EDGE_AT), Ordering::Relaxed);
     let mut code = vec![
         0x48, 0x8B, 0x8D, 0xC0, 0, 0, 0, // mov rcx, [rbp + 0xC0]
         0x8B, 0xD7, // mov edx, edi

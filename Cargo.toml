@@ -14,6 +14,8 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 
 [target.'cfg(windows)'.dependencies]
+aes = "0.9.4"
+libdeflater = "1.27.1"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_Environment",
@@ -30,3 +32,9 @@ strip = true
 opt-level = "s"
 # A panic must only stop this mod's work, never the game: the hooks catch it.
 panic = "unwind"
+
+# These two do the work of every block of the game's files: for them speed counts, not size.
+[profile.release.package.libdeflate-sys]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3

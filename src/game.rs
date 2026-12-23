@@ -16,7 +16,7 @@ use crate::{
     config::{self, Config},
     console,
     cvars::Pinned,
-    dump, log, memory, messages, names, pad, profile, proxy, readback, rhithread, tour::Tour, ue,
+    dump, files, loader, log, memory, messages, names, pad, profile, proxy, readback, rhithread, tour::Tour, ue,
 };
 
 const DLL_PROCESS_ATTACH: u32 = 1;
@@ -123,6 +123,14 @@ fn run(dir: &Path) {
     if config.fixes.cloth_cooking {
         if let Err(e) = cloth::install(std::env::var_os("SOLAROPT_VERIFY_CLOTH").is_some()) {
             log!("cloth cooking: left as it is: {e}");
+        }
+    }
+    if config.fixes.file_reading {
+        files::install();
+    }
+    if config.fixes.loading_wait {
+        if let Err(e) = loader::install() {
+            log!("loading thread: left as it is: {e}");
         }
     }
     if config.fixes.debug_name_lookups {
@@ -235,6 +243,10 @@ fn on_frame() {
         if asked > 0 {
             log!("message polling: asked {asked} times, looked {looked} times");
         }
+        let (decrypted, unpacked, left) = files::counts();
+        log!("files: {} MB decrypted, {} MB unpacked, {left} blocks left to zlib", decrypted >> 20, unpacked >> 20);
+        let (rounds, waits) = loader::counts();
+        log!("loading thread: {rounds} rounds, waited for data {waits} times");
         let (made, known) = cloth::counts();
         if made > 0 {
             log!("cloth cooking: {made} cloths, {known} of them known already");

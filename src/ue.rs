@@ -384,6 +384,27 @@ pub fn redirect(address: usize, hook: usize) -> bool {
     write_code(address, &jump)
 }
 
+/// Leads the call at `call` to `hook` instead. A call only reaches two gigabytes far, so it goes through a jump in one
+/// of the gaps between functions, which the compiler fills with `int3`. Nothing may be running the code.
+pub fn redirect_call(call: usize, hook: usize) -> bool {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    const GAP: [u8; 14] = [0xCC; 14];
+    let Some((start, bytes)) = section_bytes(b".text") else { return false };
+    let from = NEXT.load(Ordering::Relaxed);
+    // One byte of the gap stays on either side.
+    let Some(gap) = bytes[from..].windows(GAP.len()).position(|w| w == GAP).map(|at| start + from + at + 1) else { return false };
+    NEXT.store(gap + GAP.len() - start, Ordering::Relaxed);
+    let Ok(distance) = i32::try_from(gap as isize - (call + 5) as isize) else { return false };
+    function_start(gap).is_none() && redirect(gap, hook) && write_code(call + 1, &distance.to_le_bytes())
+}
+
+/// What the operand of an instruction leads to: the four bytes at `at`, counted from the end of the instruction, if
+/// the operand is the last part of it.
+pub fn operand(at: usize) -> usize {
+    // SAFETY: the caller has checked what is at `at`.
+    (at + 4).wrapping_add_signed(unsafe { (at as *const i32).read_unaligned() } as isize)
+}
+
 /// The console manager, once `hook` has found it.
 pub fn manager() -> Option<usize> {
     Some(MANAGER.load(Ordering::Acquire)).filter(|m| *m != 0)

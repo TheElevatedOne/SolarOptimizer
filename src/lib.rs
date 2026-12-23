@@ -19,7 +19,11 @@ mod cvars;
 #[cfg(windows)]
 mod dump;
 #[cfg(windows)]
+mod files;
+#[cfg(windows)]
 mod game;
+#[cfg(windows)]
+mod loader;
 #[cfg(windows)]
 mod log;
 #[cfg(windows)]

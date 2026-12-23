@@ -10,7 +10,8 @@
 #   tools/run.sh perf SECONDS [N]     Linux perf profile of the running game: top N functions per thread
 #   tools/run.sh status
 #
-# --slow pins the game to four physical cores and makes DXVK report 4 GB of video memory.
+# --slow pins the game to four physical cores, shows it no others (the engine starts its worker threads by their
+# number) and makes DXVK report 4 GB of video memory.
 # --seconds N stops the game after N seconds; without it the game runs until `stop`.
 set -euo pipefail
 
@@ -107,7 +108,7 @@ start() {
         [ -z "$sound" ] && overrides+=';winepulse.drv=d;winealsa.drv=d;wineoss.drv=d'
         echo "export WINEDLLOVERRIDES='$overrides'"
         echo "export SOLAROPT_FAKE_PAD='Z:$RIG/pad.txt'"
-        [ -n "$slow" ] && echo "export DXVK_CONFIG_FILE='$RIG/dxvk.conf'"
+        [ -n "$slow" ] && echo "export DXVK_CONFIG_FILE='$RIG/dxvk.conf' WINE_CPU_TOPOLOGY=4:0,1,2,3"
         local pair
         for pair in "${extra[@]}"; do echo "export ${pair%%=*}='${pair#*=}'"; done
         echo "cd '$BIN'"
@@ -202,10 +203,10 @@ case ${1:-help} in
         GAMESCOPE_WAYLAND_DISPLAY=${GAMESCOPE_WAYLAND_DISPLAY:-gamescope-0} gamescopectl screenshot "$(realpath -m "$2")" ;;
     perf)
         pid=$(game_pid) || die "the game isn't running"
-        base=$(awk -v exe="Solar-Win64-Shipping.exe" 'index($0, exe) && $3 == "00000000" { split($1, a, "-"); print a[1]; exit }' "/proc/$pid/maps")
+        python3 "$HERE/tools/perftop.py" modules "$pid" > "$RIG/perf.modules.txt"
         perf record -q -e cycles:u -F 2000 -p "$pid" -o "$RIG/perf.data" -- sleep "${2:-10}" 2>/dev/null
         perf script -i "$RIG/perf.data" -F comm,tid,ip 2>/dev/null |
-            python3 "$HERE/tools/perftop.py" "$GAME/Solar/Binaries/Win64/Solar-Win64-Shipping.exe" "$base" "$HERE/tools/names.toml" "${3:-25}" ;;
+            python3 "$HERE/tools/perftop.py" "$RIG/perf.modules.txt" "$RIG/names.generated.toml" "$HERE/tools/names.toml" --top "${3:-25}" ;;
     status)
         cat "$RIG/run.info" 2>/dev/null || echo "no run"
         game_pid || true

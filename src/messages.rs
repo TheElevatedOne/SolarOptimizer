@@ -39,7 +39,7 @@ const PUMP: &[Option<u8>] = &[
     Some(0xFF), Some(0x15), None, None, None, None,                              // call [PeekMessageW]
     Some(0x88), Some(0x1D), None, None, None, None,                              // mov byte [pumping], bl
 ];
-/// Where in it the displacements of `pumping` and of the import are; both count from the next instruction.
+/// Where in it the displacements of `pumping` and of the import are.
 const PUMPING_AT: usize = 9;
 const IMPORT_AT: usize = 43;
 
@@ -76,16 +76,15 @@ unsafe extern "system" fn pump() {
 
 pub fn install() -> Result<(), String> {
     let at = ue::find_code(PUMP).ok_or("the function that looks for messages isn't in the exe")?;
-    // SAFETY: the operands of the instructions just found.
+    // SAFETY: what the operands of the instructions just found lead to.
     unsafe {
-        let operand = |o: usize| (at + o + 4).wrapping_add_signed(((at + o) as *const i32).read_unaligned() as isize);
         let user = GetModuleHandleA(s!("user32.dll")).map_err(|e| e.to_string())?;
-        let peek = *(operand(IMPORT_AT) as *const usize);
+        let peek = *(ue::operand(at + IMPORT_AT) as *const usize);
         if Some(peek) != GetProcAddress(user, s!("PeekMessageW")).map(|f| f as usize) {
             return Err("the function doesn't call PeekMessageW".into());
         }
         PEEK.store(peek, Ordering::Relaxed);
-        PUMPING.store(operand(PUMPING_AT) as *mut u8, Ordering::Relaxed);
+        PUMPING.store(ue::operand(at + PUMPING_AT) as *mut u8, Ordering::Relaxed);
     }
     if !ue::redirect(at, pump as *const () as usize) {
         return Err("couldn't write to the exe's code".into());

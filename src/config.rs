@@ -44,13 +44,25 @@ pub struct Fixes {
     pub memory_release: bool,
     pub message_polling: bool,
     pub cloth_cooking: bool,
+    pub file_reading: bool,
+    pub loading_wait: bool,
     #[serde(rename = "RHIThread")]
     pub rhi_thread: bool,
 }
 
 impl Default for Fixes {
     fn default() -> Self {
-        Self { streaming_time_slicing: true, sdf_readback: true, debug_name_lookups: true, memory_release: true, message_polling: true, cloth_cooking: true, rhi_thread: true }
+        Self {
+            streaming_time_slicing: true,
+            sdf_readback: true,
+            debug_name_lookups: true,
+            memory_release: true,
+            message_polling: true,
+            cloth_cooking: true,
+            file_reading: true,
+            loading_wait: true,
+            rhi_thread: true,
+        }
     }
 }
 
@@ -237,6 +249,7 @@ mod tests {
         assert!(config.general.enabled && config.general.report && config.fixes.streaming_time_slicing);
         assert!(config.fixes.sdf_readback && config.fixes.debug_name_lookups && config.fixes.rhi_thread);
         assert!(config.fixes.memory_release && config.fixes.message_polling && config.fixes.cloth_cooking);
+        assert!(config.fixes.file_reading && config.fixes.loading_wait);
         assert_eq!(config.preset.limits(), Some(Vec::new()));
         assert!(!config.upscaler.enabled && config.cvars.is_empty());
         assert!(config.bench.stats_every_seconds == 0.0 && config.bench.cvars().is_empty());

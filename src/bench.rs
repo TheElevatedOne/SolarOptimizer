@@ -29,10 +29,29 @@ struct Compare {
 enum Switch {
     /// A console variable, the value to try and the game's own value.
     CVar { name: String, value: Vec<u16>, original: Option<Vec<u16>>, cvar: Option<CVar> },
-    /// A fix of this mod, by its config key.
+    /// A fix of this mod by its config key, or several ("MemoryRelease+RHIThread").
     Fix(String),
     /// A preset ("Preset=Performance"): its variables, with the game's own values once they are known.
     Preset { name: String, values: Vec<(CVar, Vec<u16>, Vec<u16>)>, found: bool },
+}
+
+/// Switches a fix by its config key, or all of them ("Fixes").
+fn set_fix(name: &str, on: bool) {
+    let fixes: [(&str, fn(bool)); 8] = [
+        ("SDFReadback", crate::readback::set_enabled),
+        ("DebugNameLookups", |on| { crate::names::set_enabled(on); }),
+        ("MemoryRelease", crate::memory::set_enabled),
+        ("MessagePolling", crate::messages::set_enabled),
+        ("ClothCooking", crate::cloth::set_enabled),
+        ("FileReading", crate::files::set_enabled),
+        ("LoadingWait", crate::loader::set_enabled),
+        ("RHIThread", crate::rhithread::request),
+    ];
+    for (key, set) in fixes {
+        if name.eq_ignore_ascii_case(key) || name.eq_ignore_ascii_case("Fixes") {
+            set(on);
+        }
+    }
 }
 
 /// The start of every turn is left out: the change needs a moment to arrive at the renderer.
@@ -94,28 +113,7 @@ impl Compare {
                     cvar.set(if on { limit } else { original }, crate::ue::SET_BY_CONSOLE);
                 }
             }
-            Switch::Fix(name) => {
-                if name.eq_ignore_ascii_case("Fixes") {
-                    crate::readback::set_enabled(on);
-                    crate::names::set_enabled(on);
-                    crate::memory::set_enabled(on);
-                    crate::messages::set_enabled(on);
-                    crate::cloth::set_enabled(on);
-                    crate::rhithread::request(on);
-                } else if name.eq_ignore_ascii_case("SDFReadback") {
-                    crate::readback::set_enabled(on);
-                } else if name.eq_ignore_ascii_case("DebugNameLookups") {
-                    crate::names::set_enabled(on);
-                } else if name.eq_ignore_ascii_case("MemoryRelease") {
-                    crate::memory::set_enabled(on);
-                } else if name.eq_ignore_ascii_case("MessagePolling") {
-                    crate::messages::set_enabled(on);
-                } else if name.eq_ignore_ascii_case("ClothCooking") {
-                    crate::cloth::set_enabled(on);
-                } else if name.eq_ignore_ascii_case("RHIThread") {
-                    crate::rhithread::request(on);
-                }
-            }
+            Switch::Fix(names) => names.split('+').for_each(|name| set_fix(name.trim(), on)),
         }
         self.on = on;
     }
