@@ -194,3 +194,7 @@ cascades; small shadow casters alone are 7 to 10 %; view distance, fog and dista
 processor nothing.
 
 Not affiliated with Heart Machine or Annapurna Interactive.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
